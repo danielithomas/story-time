@@ -846,7 +846,9 @@ mod tests {
             return;
         }
         let dir = TempDir::new().unwrap();
-        let (vault, _, _) = shelf(&dir.path().join("Stories"));
+        // Not Stories: where case doesn't tell names apart, that's the folder the clone below
+        // would make, and it would refuse for that reason instead.
+        let (vault, _, _) = shelf(&dir.path().join("Shelf"));
         let error = connect(&vault, "/nowhere/stories.git").unwrap_err();
         assert!(
             error.to_string().contains("Keep a history first"),

@@ -905,7 +905,18 @@ mod tests {
 
         // The vault's own files.
         assert_eq!(read(root, "scratchpad/ideas.md"), IDEAS, "moved as it was");
-        assert!(!root.join("Scratchpad").exists() && !root.join("Templates").exists());
+        let names: Vec<String> = fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().any(|name| name == "scratchpad")
+                && names.iter().any(|name| name == "templates")
+                && !names
+                    .iter()
+                    .any(|name| name == "Scratchpad" || name == "Templates"),
+            "the folders' names change even where case doesn't tell them apart: {names:?}"
+        );
         assert_eq!(
             read(root, "scratchpad/loose-thought.md"),
             "---\ntype: scrap\naliases:\n  - Loose Thought\n---\nKept for later.\n"
@@ -1020,6 +1031,16 @@ mod tests {
         let dir = old_vault();
         write(dir.path(), "templates/daily-note.md", "Another template.\n");
         let vault = Vault::open(dir.path()).unwrap();
+        // Where names that differ only in case are one file (Windows, macOS), templates/ is the
+        // old Templates/, so there's no clash: the file is one more template, kept as its own.
+        if dir.path().join("TEMPLATES").is_dir() {
+            let plan = plan(&vault).unwrap();
+            let targets: Vec<String> = plan.moves.iter().map(|(_, to)| vault.display(to)).collect();
+            for kept in ["templates/daily-note.md", "templates/daily-note-2.md"] {
+                assert!(targets.iter().any(|to| to == kept), "{targets:?}");
+            }
+            return;
+        }
         let message = plan(&vault).unwrap_err().to_string();
         assert!(
             message.contains("templates/daily-note.md is in the way"),
