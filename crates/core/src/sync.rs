@@ -141,7 +141,8 @@ pub fn merge(vault: &Vault) -> Result<Synced> {
     if is_ancestor(root, &other, &head)? {
         return Ok(Synced::default());
     }
-    let full = |paths: Vec<String>| paths.into_iter().map(|path| root.join(path)).collect();
+    // Git writes paths with `/`; the desktop app compares them, as text, with the paths it has open.
+    let full = |paths: Vec<String>| paths.iter().map(|path| vault.path(path)).collect();
     if is_ancestor(root, &head, &other)? {
         run(git(root).args(["merge", "--ff-only", "--quiet", &other]))?;
         return Ok(Synced {
@@ -282,7 +283,7 @@ pub fn waiting(vault: &Vault) -> Result<Vec<Waiting>> {
     let mut waiting: Vec<Waiting> = waiting
         .into_iter()
         .map(|(path, other)| Waiting {
-            path: root.join(path),
+            path: vault.path(path),
             other,
         })
         .filter(|waiting| waiting.path.is_file())
@@ -649,6 +650,16 @@ mod tests {
         fs::read_to_string(path).unwrap()
     }
 
+    /// A path as this system writes it, every separator its own. The desktop app compares the
+    /// paths a sync gives it with the notes it has open as text, so they must be written alike;
+    /// paths compared as paths match on Windows whichever separators they have.
+    fn native(path: &Path) -> String {
+        path.components()
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .into_owned()
+    }
+
     #[test]
     fn brings_one_computers_writing_to_the_other() {
         if !has_git() {
@@ -667,6 +678,7 @@ mod tests {
             std::slice::from_ref(&t.arrival_b),
             "only the scene changed"
         );
+        assert_eq!(synced.changed[0].to_string_lossy(), native(&t.arrival_b));
         assert!(read(&t.arrival_b).contains("She came ashore at dawn."));
         assert!(synced.kept.is_empty());
         assert_eq!(ask(&t.b.root, &["status", "--porcelain"]), "");
@@ -687,6 +699,7 @@ mod tests {
         write(&leaving_b, "# Leaving Home\n\nShe packed in the dark.\n");
         let synced = sync(&t.b).unwrap();
         assert_eq!(synced.kept, std::slice::from_ref(&t.arrival_b));
+        assert_eq!(synced.kept[0].to_string_lossy(), native(&t.arrival_b));
         assert!(
             read(&t.arrival_b).contains("at night") && !read(&t.arrival_b).contains("at dawn"),
             "prose is never merged: {}",
@@ -695,6 +708,7 @@ mod tests {
         let waiting_b = waiting(&t.b).unwrap();
         assert_eq!(waiting_b.len(), 1);
         assert_eq!(waiting_b[0].path, t.arrival_b);
+        assert_eq!(waiting_b[0].path.to_string_lossy(), native(&t.arrival_b));
         assert!(
             other_version(&t.b, &t.arrival_b)
                 .unwrap()

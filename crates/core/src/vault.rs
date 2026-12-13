@@ -144,6 +144,17 @@ impl Vault {
         }
     }
 
+    /// The path of a file on the bookshelf from its path relative to it with `/` between folders,
+    /// as git and [`Vault::display`] write it, the way this system writes paths. Joining such a
+    /// path to the root as it is would mix `\` and `/` on Windows, and front ends that compare
+    /// paths as text would then miss a file they have open.
+    pub fn path(&self, relative: &str) -> PathBuf {
+        relative
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .fold(self.root.clone(), |path, part| path.join(part))
+    }
+
     /// Every folder at the vault root that holds a note of the same name, sorted by title.
     pub fn projects(&self) -> Result<Vec<Project>> {
         let mut projects = Vec::new();
@@ -369,5 +380,22 @@ mod tests {
         assert_eq!(vault.display(&scene), "world/scenes/arrival.md");
         let outside = dir.path().parent().unwrap().join("elsewhere.md");
         assert_eq!(vault.display(&outside), outside.display().to_string());
+    }
+
+    #[test]
+    fn finds_a_path_written_with_slashes() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".obsidian")).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let scene = vault.root.join("world").join("scenes").join("arrival.md");
+        // Compared as text, as the desktop app compares them: on Windows every separator is `\`.
+        assert_eq!(
+            vault.path("world/scenes/arrival.md").to_string_lossy(),
+            scene.to_string_lossy()
+        );
+        assert_eq!(
+            vault.display(&vault.path("world/scenes/arrival.md")),
+            "world/scenes/arrival.md"
+        );
     }
 }
