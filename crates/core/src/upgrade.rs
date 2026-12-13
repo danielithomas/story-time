@@ -218,7 +218,7 @@ pub fn plan(vault: &Vault) -> Result<Plan> {
         .flat_map(|world| [&world.note, &world.timeline]);
     let mut targets = HashSet::new();
     for to in planner.moves.iter().map(|(_, to)| to).chain(created) {
-        let shown = vault.relative(to).display();
+        let shown = vault.display(to);
         if !targets.insert(lower(to)) {
             bail!("two files would both become {shown}; rename one, then upgrade again");
         }
@@ -555,7 +555,7 @@ fn backup(vault: &Vault, now: NaiveDateTime) -> Result<PathBuf> {
     let backups = vault.meta_dir().join(BACKUPS_DIR);
     let dir = backups.join(now.format("%Y-%m-%d-%H%M%S").to_string());
     if dir.exists() {
-        bail!("{} already exists", vault.relative(&dir).display());
+        bail!("{} already exists", vault.display(&dir));
     }
     let skip = [vault.root.join(".git"), backups, vault.build_dir()];
     copy_tree(&vault.root, &dir, &skip)?;

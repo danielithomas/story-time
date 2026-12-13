@@ -32,6 +32,7 @@ pub fn init(root: &Path, force: bool, example: bool, now: NaiveDateTime) -> Resu
         .canonicalize()
         .with_context(|| format!("{} not found", root.display()))?;
     let steps = scaffold::init_vault(&root, force)?;
+    let vault = Vault::open(&root)?;
     println!("Bookshelf: {}", root.display());
     for step in &steps {
         let (verb, path) = match step {
@@ -39,10 +40,7 @@ pub fn init(root: &Path, force: bool, example: bool, now: NaiveDateTime) -> Resu
             Step::Updated(path) => ("updated", path),
             Step::Kept(path) => ("kept   ", path),
         };
-        println!(
-            "  {verb}  {}",
-            path.strip_prefix(&root).unwrap_or(path).display()
-        );
+        println!("  {verb}  {}", vault.display(path));
     }
     if steps
         .iter()
@@ -53,11 +51,11 @@ pub fn init(root: &Path, force: bool, example: bool, now: NaiveDateTime) -> Resu
         );
     }
     if example {
-        let dir = example::add_example(&Vault::open(&root)?, now)?;
+        let dir = example::add_example(&vault, now)?;
         println!(
             "\nAdded {}/, an example world with a short book whose scenes explain how story-time \
              works. Delete the folder when you're done with it.",
-            dir.strip_prefix(&root).unwrap_or(&dir).display()
+            vault.display(&dir)
         );
     }
     Ok(())
@@ -77,7 +75,7 @@ pub fn backup(vault: &Vault, now: NaiveDateTime) -> Result<()> {
 
 pub fn upgrade(vault: &Vault, dry_run: bool, now: NaiveDateTime) -> Result<()> {
     let plan = upgrade::plan(vault)?;
-    let shown = |path: &Path| vault.relative(path).display().to_string();
+    let shown = |path: &Path| vault.display(path);
     println!("Upgrading {} to format {FORMAT}", vault.root.display());
     for world in &plan.worlds {
         println!(
@@ -136,7 +134,7 @@ pub fn new(
     if idea.is_some() {
         println!(
             "\nCopied the premise from {} and linked the idea to the project.",
-            vault.relative(&vault.ideas_path()).display()
+            vault.display(&vault.ideas_path())
         );
     }
     println!("\nNext: story-time add scene \"Scene title\" -p {slug}");
@@ -189,7 +187,7 @@ pub fn add(
     let note = if kind == NoteKind::Scene {
         let book = project.find_book(book, cwd)?;
         let note = scaffold::add_scene(vault, &project, &book, name, place, now.date())?;
-        println!("Created {}", vault.relative(&note.path).display());
+        println!("Created {}", vault.display(&note.path));
         let title = book.title();
         match place {
             Place::Unplaced => println!("It is unplaced: {title}'s contents don't list it yet."),
@@ -207,13 +205,13 @@ pub fn add(
             bail!("--chapter and --unplaced are for scenes");
         }
         let note = scaffold::add_note(vault, &project, kind, name, now.date())?;
-        println!("Created {}", vault.relative(&note.path).display());
+        println!("Created {}", vault.display(&note.path));
         note
     };
     if let Some(other) = note.same_name {
         eprintln!(
             "Note: {} has the same name, so Obsidian links to that name may go to either note.",
-            vault.relative(&other).display()
+            vault.display(&other)
         );
     }
     Ok(())
@@ -620,7 +618,7 @@ pub fn sync(vault: &Vault, now: NaiveDateTime) -> Result<()> {
     if !waiting.is_empty() {
         let names: Vec<String> = waiting
             .iter()
-            .map(|waiting| vault.relative(&waiting.path).display().to_string())
+            .map(|waiting| vault.display(&waiting.path))
             .collect();
         println!(
             "Changed here and on another computer, so this computer's version was kept: {}. \
@@ -763,7 +761,7 @@ pub fn scrap_add(
         .map(|query| vault.find_project(Some(query), cwd))
         .transpose()?;
     let added = scaffold::add_scrap(vault, project.as_ref(), &text, source, now)?;
-    println!("Created {}", vault.relative(&added.path).display());
+    println!("Created {}", vault.display(&added.path));
     Ok(())
 }
 
@@ -784,11 +782,11 @@ pub fn research_add(
         ..*research
     };
     let added = scaffold::add_research(vault, project.as_ref(), &research, now.date())?;
-    println!("Created {}", vault.relative(&added.path).display());
+    println!("Created {}", vault.display(&added.path));
     if let Some(other) = added.same_name {
         eprintln!(
             "Note: {} has the same name, so Obsidian links to that name may go to either note.",
-            vault.relative(&other).display()
+            vault.display(&other)
         );
     }
     Ok(())
@@ -831,7 +829,7 @@ pub fn idea(vault: &Vault, text: &str, non_fiction: bool) -> Result<()> {
     ideas::capture(vault, section, text)?;
     println!(
         "Added to {} under {section}.",
-        vault.relative(&vault.ideas_path()).display()
+        vault.display(&vault.ideas_path())
     );
     Ok(())
 }
@@ -934,10 +932,7 @@ pub fn check(vault: &Vault, cwd: &Path, project: Option<&str>, json: bool) -> Re
         println!("  {heading}");
         let mut table = Table::new(&[("File", Align::Left), ("Rename to", Align::Left)]);
         for (path, name) in renames {
-            table.row(vec![
-                vault.relative(path).display().to_string(),
-                name.clone(),
-            ]);
+            table.row(vec![vault.display(path), name.clone()]);
         }
         table.print(4);
         println!("    A note can be renamed to match with `story-time rename <file>`.\n");
@@ -958,7 +953,7 @@ pub fn check(vault: &Vault, cwd: &Path, project: Option<&str>, json: bool) -> Re
     if !report.unreadable_frontmatter.is_empty() {
         println!("\n  Properties (frontmatter) that are not valid YAML:");
         for (path, error) in &report.unreadable_frontmatter {
-            println!("    {}: {error}", vault.relative(path).display());
+            println!("    {}: {error}", vault.display(path));
         }
     }
     Ok(())
@@ -985,7 +980,7 @@ pub fn notes(vault: &Vault, cwd: &Path, project: Option<&str>, json: bool) -> Re
         table.row(vec![
             note.placed.kind.to_string(),
             note.name.clone(),
-            vault.relative(&note.path).display().to_string(),
+            vault.display(&note.path),
         ]);
     }
     println!();
@@ -1017,7 +1012,7 @@ pub fn search(
             "\n  {}  ({} · {})",
             hit.note.name,
             hit.note.placed.kind,
-            vault.relative(&hit.note.path).display()
+            vault.display(&hit.note.path)
         );
         for excerpt in &hit.excerpts {
             println!("    {excerpt}");
@@ -1044,13 +1039,13 @@ pub fn rename(vault: &Vault, cwd: &Path, note: &str, name: Option<&str>) -> Resu
     let path = rename::find(vault, cwd, note)?;
     let old_name = story_time_core::note::Note::load(&path)?.title();
     let renamed = rename::rename(vault, &path, name)?;
-    let file = vault.relative(&renamed.path).display();
+    let file = vault.display(&renamed.path);
     if renamed.path == path && renamed.name == old_name {
         println!("Nothing to rename: {file} already matches its name, {old_name}.");
         return Ok(());
     }
     if renamed.name == old_name {
-        println!("Renamed {} to {file}.", vault.relative(&path).display());
+        println!("Renamed {} to {file}.", vault.display(&path));
     } else {
         println!("Renamed {old_name} to {}: {file}.", renamed.name);
     }
@@ -1064,7 +1059,7 @@ pub fn rename(vault: &Vault, cwd: &Path, note: &str, name: Option<&str>) -> Resu
     if let Some(other) = renamed.same_name {
         println!(
             "{} has the same file name, so bare links to it may open either note in Obsidian.",
-            vault.relative(&other).display()
+            vault.display(&other)
         );
     }
     Ok(())

@@ -276,10 +276,7 @@ pub fn find(vault: &Vault, cwd: &Path, query: &str) -> Result<PathBuf> {
         [] => bail!("no note on this bookshelf is called {}", query.trim()),
         [note] => Ok(note.path.clone()),
         _ => {
-            let paths: Vec<String> = found
-                .iter()
-                .map(|note| vault.relative(&note.path).display().to_string())
-                .collect();
+            let paths: Vec<String> = found.iter().map(|note| vault.display(&note.path)).collect();
             bail!(
                 "several notes are called {}; give the path of the one you mean: {}",
                 query.trim(),

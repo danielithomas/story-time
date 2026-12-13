@@ -977,7 +977,7 @@ pub async fn upgrade_vault(state: State<'_, AppState>) -> CmdResult<String> {
     let vault = state.any_vault()?;
     let plan = upgrade::plan(&vault).or_message()?;
     let backup = upgrade::apply(&vault, &plan, Local::now().naive_local()).or_message()?;
-    Ok(vault.relative(&backup).display().to_string())
+    Ok(vault.display(&backup))
 }
 
 #[tauri::command]
@@ -1235,9 +1235,7 @@ pub struct AddedNote {
 fn added_note(vault: &Vault, added: scaffold::NewNote) -> CmdResult<AddedNote> {
     Ok(AddedNote {
         note: note_ref(&Note::load(&added.path).or_message()?),
-        same_name: added
-            .same_name
-            .map(|path| vault.relative(&path).display().to_string()),
+        same_name: added.same_name.map(|path| vault.display(&path)),
     })
 }
 
@@ -1473,9 +1471,7 @@ pub async fn rename_note(
         name: renamed.name,
         links: renamed.links,
         notes: renamed.notes,
-        same_name: renamed
-            .same_name
-            .map(|path| vault.relative(&path).display().to_string()),
+        same_name: renamed.same_name.map(|path| vault.display(&path)),
         kind,
         old_project,
         old_book,
@@ -1924,7 +1920,7 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
         renames
             .into_iter()
             .map(|(path, to)| Rename {
-                path: vault.relative(&path).display().to_string(),
+                path: vault.display(&path),
                 to,
                 note: rename::can_rename(&vault, &path).then(|| path.display().to_string()),
             })
@@ -1965,7 +1961,7 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
             .unreadable_frontmatter
             .into_iter()
             .map(|(path, error)| Unreadable {
-                path: vault.relative(&path).display().to_string(),
+                path: vault.display(&path),
                 error,
             })
             .collect(),

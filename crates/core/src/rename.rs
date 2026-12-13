@@ -52,7 +52,7 @@ fn renamable(vault: &Vault, path: &Path) -> Result<Home> {
         Some(Home::Scrap { .. }) | None => bail!(
             "only scenes, characters, locations, world notes, research, books and worlds can be \
              renamed; {} isn't one",
-            vault.relative(path).display()
+            vault.display(path)
         ),
         Some(home) => Ok(home),
     }
@@ -141,7 +141,7 @@ pub fn rename(vault: &Vault, path: &Path, name: Option<&str>) -> Result<Renamed>
         return Ok(renamed(0, 0, None));
     }
     if new_path != path && new_path.exists() {
-        bail!("{} already exists", vault.relative(&new_path).display());
+        bail!("{} already exists", vault.display(&new_path));
     }
 
     let before = LinkIndex::build(vault)?;
@@ -152,8 +152,8 @@ pub fn rename(vault: &Vault, path: &Path, name: Option<&str>) -> Result<Renamed>
         fs::rename(path, &new_path).with_context(|| {
             format!(
                 "renaming {} to {}",
-                vault.relative(path).display(),
-                vault.relative(&new_path).display()
+                vault.display(path),
+                vault.display(&new_path)
             )
         })?;
     }
@@ -197,10 +197,7 @@ pub fn find(vault: &Vault, cwd: &Path, query: &str) -> Result<PathBuf> {
         ),
         1 => Ok(found.remove(0)),
         _ => {
-            let paths: Vec<String> = found
-                .iter()
-                .map(|path| vault.relative(path).display().to_string())
-                .collect();
+            let paths: Vec<String> = found.iter().map(|path| vault.display(path)).collect();
             bail!(
                 "several notes are called {wanted}; give the path of the one you mean: {}",
                 paths.join(", ")
@@ -446,7 +443,7 @@ fn rename_folder(
 ) -> Result<Renamed> {
     let (note, old_name, name) = main;
     if to != from && to.exists() {
-        bail!("{} already exists", vault.relative(to).display());
+        bail!("{} already exists", vault.display(to));
     }
     let notes = markdown_files(from)?;
     let before = LinkIndex::build(vault)?;
@@ -476,17 +473,13 @@ fn rename_folder(
     }
     if to != from {
         fs::rename(from, to).with_context(|| {
-            format!(
-                "renaming {} to {}",
-                vault.relative(from).display(),
-                vault.relative(to).display()
-            )
+            format!("renaming {} to {}", vault.display(from), vault.display(to))
         })?;
         for (old, new) in renamed_files {
             let (old, new) = (to.join(old), to.join(new));
             if old.is_file() && old != new {
                 fs::rename(&old, &new)
-                    .with_context(|| format!("renaming {}", vault.relative(&old).display()))?;
+                    .with_context(|| format!("renaming {}", vault.display(&old)))?;
             }
         }
     }

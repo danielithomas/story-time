@@ -116,9 +116,22 @@ impl Vault {
         self.root.join(RESEARCH_DIR)
     }
 
-    /// A path relative to the vault, for display.
+    /// A path relative to the vault.
     pub fn relative<'a>(&self, path: &'a Path) -> &'a Path {
         path.strip_prefix(&self.root).unwrap_or(path)
+    }
+
+    /// A path in the vault as people and scripts read it: relative to the vault, with `/` between
+    /// folders on every system, as Obsidian writes them. A path outside the vault is shown whole.
+    pub fn display(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.root) {
+            Ok(relative) => relative
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+            Err(_) => path.display().to_string(),
+        }
     }
 
     /// Every folder at the vault root that holds a note of the same name, sorted by title.
@@ -310,4 +323,21 @@ fn walk(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
 pub(crate) fn is_hidden(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn shows_paths_in_the_vault_with_slashes() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".obsidian")).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let scene = vault.root.join("world").join("scenes").join("arrival.md");
+        assert_eq!(vault.display(&scene), "world/scenes/arrival.md");
+        let outside = dir.path().parent().unwrap().join("elsewhere.md");
+        assert_eq!(vault.display(&outside), outside.display().to_string());
+    }
 }
