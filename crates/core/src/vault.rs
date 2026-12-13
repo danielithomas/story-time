@@ -22,11 +22,22 @@ pub struct Vault {
 
 /// Story Time's data folder on this computer. It holds what belongs to the computer rather than
 /// to a bookshelf, such as backups and undo history, outside the bookshelf so a synced folder
-/// doesn't carry it elsewhere and git doesn't see it.
+/// doesn't carry it elsewhere and git doesn't see it. A development build uses
+/// `STORY_TIME_DATA_DIR` instead, if that's set (see [`config::dev_folder`]).
 pub fn data_dir() -> Result<PathBuf> {
+    if let Some(dir) = config::dev_folder("STORY_TIME_DATA_DIR") {
+        return Ok(dir);
+    }
     Ok(dirs::data_dir()
         .context("this system has no data folder")?
         .join("story-time"))
+}
+
+/// The absolute path to `path`, with links resolved, as [`fs::canonicalize`] makes it but without
+/// the `\\?\` that Windows puts in front wherever the path works without it, so people never see
+/// it. Use it for every path compared with [`Vault::root`], so the two agree.
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    dunce::canonicalize(path)
 }
 
 /// FNV-1a: a small hash that, unlike std's, stays the same across Rust versions.
@@ -51,9 +62,8 @@ impl Vault {
 
     pub fn open(root: impl AsRef<Path>) -> Result<Vault> {
         let root = root.as_ref();
-        let root = root
-            .canonicalize()
-            .with_context(|| format!("folder {} not found", root.display()))?;
+        let root =
+            canonical(root).with_context(|| format!("folder {} not found", root.display()))?;
         if !root.is_dir() {
             bail!("{} is not a folder", root.display());
         }
@@ -116,9 +126,22 @@ impl Vault {
         self.root.join(RESEARCH_DIR)
     }
 
-    /// A path relative to the vault, for display.
+    /// A path relative to the vault.
     pub fn relative<'a>(&self, path: &'a Path) -> &'a Path {
         path.strip_prefix(&self.root).unwrap_or(path)
+    }
+
+    /// A path in the vault as people and scripts read it: relative to the vault, with `/` between
+    /// folders on every system, as Obsidian writes them. A path outside the vault is shown whole.
+    pub fn display(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.root) {
+            Ok(relative) => relative
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
+            Err(_) => path.display().to_string(),
+        }
     }
 
     /// Every folder at the vault root that holds a note of the same name, sorted by title.
@@ -310,4 +333,41 @@ fn walk(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
 pub(crate) fn is_hidden(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn its_root_is_a_path_people_can_read() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".obsidian")).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        assert!(
+            !vault.root.to_string_lossy().starts_with(r"\\?\"),
+            "{}",
+            vault.root.display()
+        );
+        assert!(vault.root.is_absolute());
+        let note = vault.root.join("note.md");
+        fs::write(&note, "Text.\n").unwrap();
+        assert!(
+            canonical(&dir.path().join("note.md"))
+                .unwrap()
+                .starts_with(&vault.root)
+        );
+    }
+
+    #[test]
+    fn shows_paths_in_the_vault_with_slashes() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".obsidian")).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let scene = vault.root.join("world").join("scenes").join("arrival.md");
+        assert_eq!(vault.display(&scene), "world/scenes/arrival.md");
+        let outside = dir.path().parent().unwrap().join("elsewhere.md");
+        assert_eq!(vault.display(&outside), outside.display().to_string());
+    }
 }

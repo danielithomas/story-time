@@ -66,14 +66,14 @@ pub fn delete(
     let Some(home) = Home::of(vault, path)? else {
         bail!(
             "only scenes, world-bible notes, research and scraps can be deleted here; {} isn't one",
-            vault.relative(path).display()
+            vault.display(path)
         );
     };
     let name = Note::load(path)?.title();
     if let Home::Scene { book, .. } = &home {
         contents::move_scene(vault, book, &book.hash, path, &Spot::Unplaced)?;
     }
-    discard(path).with_context(|| format!("deleting {}", vault.relative(path).display()))?;
+    discard(path).with_context(|| format!("deleting {}", vault.display(path)))?;
     Ok(name)
 }
 
@@ -109,7 +109,7 @@ pub fn delete_chapter_and_scenes(
     let deleted = contents::delete_chapter(book, base_hash, chapter)?;
     let mut names = Vec::new();
     for (path, name) in scenes {
-        discard(&path).with_context(|| format!("deleting {}", vault.relative(&path).display()))?;
+        discard(&path).with_context(|| format!("deleting {}", vault.display(&path)))?;
         names.push(name);
     }
     Ok((deleted.what, names))
@@ -131,7 +131,7 @@ pub fn cut(vault: &Vault, path: &Path) -> Result<Relocated> {
     let Some(Home::Scene { project, book }) = Home::of(vault, path)? else {
         bail!(
             "only a scene in a book can be cut; {} isn't one",
-            vault.relative(path).display()
+            vault.display(path)
         );
     };
     let to = project.scratchpad_dir().join(file_name(path)?);
@@ -140,7 +140,7 @@ pub fn cut(vault: &Vault, path: &Path) -> Result<Relocated> {
             "{} already has a note called {}, at {}: rename the scene, then cut it",
             project.title(),
             stem(path),
-            vault.relative(&other).display()
+            vault.display(&other)
         );
     }
     contents::move_scene(vault, &book, &book.hash, path, &Spot::Unplaced)?;
@@ -158,7 +158,7 @@ pub fn use_scrap(vault: &Vault, path: &Path, book: &Book, name: Option<&str>) ->
     let Some(Home::Scrap { project }) = Home::of(vault, path)? else {
         bail!(
             "only a scrap can be used in a book; {} isn't one",
-            vault.relative(path).display()
+            vault.display(path)
         );
     };
     let world = vault
@@ -260,20 +260,15 @@ fn relocate(vault: &Vault, from: &Path, to: &Path) -> Result<Relocated> {
 /// were rewritten, in how many notes.
 fn relocate_all(vault: &Vault, moves: &[(PathBuf, PathBuf)]) -> Result<(usize, usize)> {
     if let Some((_, to)) = moves.iter().find(|(_, to)| to.exists()) {
-        bail!("{} already exists", vault.relative(to).display());
+        bail!("{} already exists", vault.display(to));
     }
     let before = LinkIndex::build(vault)?;
     let mut moved = Moves::default();
     for (from, to) in moves {
         let dir = to.parent().context("a note is in a folder")?;
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        fs::rename(from, to).with_context(|| {
-            format!(
-                "moving {} to {}",
-                vault.relative(from).display(),
-                vault.relative(to).display()
-            )
-        })?;
+        fs::rename(from, to)
+            .with_context(|| format!("moving {} to {}", vault.display(from), vault.display(to)))?;
         moved.to.insert(from.clone(), to.clone());
     }
     links::relink(vault, &before, &moved)
@@ -320,7 +315,7 @@ pub fn delete_book(
                     "{title}'s scene {} has the same file name as {}, so it can't join the \
                      world's scratchpad: rename one of them, or delete the scenes too",
                     scene.title(),
-                    vault.relative(other).display()
+                    vault.display(other)
                 );
             }
             moves.push((
@@ -331,8 +326,7 @@ pub fn delete_book(
         relocate_all(vault, &moves)?;
         kept = moves.len();
     }
-    discard(&book.dir)
-        .with_context(|| format!("deleting {}", vault.relative(&book.dir).display()))?;
+    discard(&book.dir).with_context(|| format!("deleting {}", vault.display(&book.dir)))?;
     unlist(vault, project, &book.slug)?;
     Ok(DeletedBook { title, kept })
 }
@@ -366,7 +360,7 @@ fn unlist(vault: &Vault, project: &Project, slug: &str) -> Result<()> {
         Saved::Written { .. } => Ok(()),
         Saved::Conflict { .. } => bail!(
             "{} changed on disk while the book was being deleted: take it out of ## Books there",
-            vault.relative(path).display()
+            vault.display(path)
         ),
     }
 }
@@ -379,8 +373,7 @@ pub fn delete_project(
     discard: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<String> {
     let title = project.title();
-    discard(&project.dir)
-        .with_context(|| format!("deleting {}", vault.relative(&project.dir).display()))?;
+    discard(&project.dir).with_context(|| format!("deleting {}", vault.display(&project.dir)))?;
     Ok(title)
 }
 

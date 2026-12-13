@@ -924,7 +924,8 @@ impl<'a> Matcher<'a> {
     /// name, else by alias.
     fn find(&self, target: &str) -> Option<usize> {
         let target = target.trim();
-        let lower = |path: &Path| path.to_string_lossy().to_lowercase();
+        // Compared as paths, folder by folder, so the link's `/` matches Windows' `\`.
+        let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
         if target.contains('/') {
             let root = self.book_dir.ancestors().nth(3).unwrap_or(self.book_dir);
             let wanted = |base: &Path| {
@@ -932,11 +933,11 @@ impl<'a> Matcher<'a> {
                 let is_note = path
                     .extension()
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-                let mut file = lower(&path);
+                let mut file = lower(&path).into_os_string();
                 if !is_note {
-                    file.push_str(".md");
+                    file.push(".md");
                 }
-                file
+                PathBuf::from(file)
             };
             return [wanted(self.book_dir), wanted(root)]
                 .iter()

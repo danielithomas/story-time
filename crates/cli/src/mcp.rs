@@ -294,7 +294,7 @@ fn run(root: &Path, tool: &str, args: &Map<String, Value>) -> Result<String> {
             .map(|query| vault.find_project(Some(query), cwd))
             .transpose()
     };
-    let path = |path: &Path| vault.relative(path).display().to_string();
+    let path = |path: &Path| vault.display(path);
     let report = match tool {
         "capture_note" => {
             let text = required("text")?;

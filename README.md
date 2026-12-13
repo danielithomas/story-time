@@ -237,17 +237,27 @@ Development builds (`npm run tauri dev`) read three optional variables, handled 
 | Variable | Effect |
 |---|---|
 | `VITE_START_VIEW=board` | Open straight into a view (`write`, `board`, `progress`, `check`, `ideas`, `settings`, `focus`, `new-project`, `new-book`). |
-| `VITE_SNAPSHOT_DIR=/tmp/shots` | Tour every screen and save a PNG of each, made by WebKitGTK from the window's own contents (Linux only). With no bookshelf set, it shows the screens before one opens: welcome, starting a bookshelf, and asking before setting up a folder. Along the way it types a test sentence into the open note through the editor, which exercises autosave, and on the Board drags the second scene before the first and undoes it, then starts dragging the last chapter and cancels. |
+| `VITE_SNAPSHOT_DIR=/tmp/shots` | Tour every screen and save a PNG of each in that folder, which must exist, made by the webview itself from the window's own contents (WebKitGTK on Linux, WebView2 on Windows; not on macOS). With no bookshelf set, it shows the screens before one opens: welcome, starting a bookshelf, and asking before setting up a folder. Along the way it types a test sentence into the open note through the editor, which exercises autosave, and on the Board drags the second scene before the first and undoes it, then starts dragging the last chapter and cancels. |
 | `VITE_THEME=light` | Use the light palette whatever the system prefers. |
 
 Point the app at a throwaway folder by giving it its own config and data directories, so your real stories and settings are untouched:
 
 ```sh
-mkdir -p /tmp/st/config/story-time && echo 'bookshelf = "/tmp/st/shelf"' > /tmp/st/config/story-time/config.toml
+mkdir -p /tmp/st/config/story-time /tmp/st/shots && echo 'bookshelf = "/tmp/st/shelf"' > /tmp/st/config/story-time/config.toml
 XDG_CONFIG_HOME=/tmp/st/config XDG_DATA_HOME=/tmp/st/data VITE_SNAPSHOT_DIR=/tmp/st/shots npm run tauri dev
 ```
 
-The tour leaves the app open; close it (`pkill -x story-time-desk`) before running another, or two tours will type into the same note. If the screens come out unstyled and the dev server logs `failed to load virtual css module`, WebKit served components from its cache of an earlier session: give it an empty cache directory with `XDG_CACHE_HOME`.
+Windows has nothing like the `XDG_*` variables, so development builds of the app and the CLI read `STORY_TIME_CONFIG_DIR` and `STORY_TIME_DATA_DIR` instead, on any system; release builds ignore them. They name Story Time's own folders, so the config file goes straight into the first. `WEBVIEW2_USER_DATA_FOLDER` keeps the webview's storage, where the theme and other appearance settings live, apart too. In PowerShell:
+
+```powershell
+$st = "$env:TEMP\st"; New-Item -ItemType Directory -Force "$st\config", "$st\shots" | Out-Null
+Set-Content "$st\config\config.toml" "bookshelf = '$st\shelf'"
+$env:STORY_TIME_CONFIG_DIR = "$st\config"; $env:STORY_TIME_DATA_DIR = "$st\data"
+$env:WEBVIEW2_USER_DATA_FOLDER = "$st\webview"; $env:VITE_SNAPSHOT_DIR = "$st\shots"
+npm run tauri dev
+```
+
+The tour leaves the app open; close it (`pkill -x story-time-desk` on Linux, `Stop-Process -Name story-time-desktop` on Windows) before running another, or two tours will type into the same note. If the screens come out unstyled on Linux and the dev server logs `failed to load virtual css module`, WebKit served components from its cache of an earlier session: give it an empty cache directory with `XDG_CACHE_HOME`.
 
 ### Releases
 

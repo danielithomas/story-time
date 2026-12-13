@@ -27,3 +27,13 @@ trash = "5"
 # cairo-rs's png feature lets development builds save snapshots of the window.
 cairo-rs = { version = "0.18", features = ["png"] }
 webkit2gtk = "2"
+
+[target.'cfg(windows)'.dependencies]
+# Both must match the versions Tauri uses. Development builds save snapshots of the window with
+# WebView2's CapturePreview, writing the PNG through a file stream.
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+] }

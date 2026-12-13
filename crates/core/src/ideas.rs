@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result};
 use regex::Regex;
 
+use crate::text::match_line_endings;
 use crate::vault::Vault;
 
 /// The vault's ideas file, or nothing if it doesn't exist yet.
@@ -68,7 +69,7 @@ pub fn add_idea(content: &str, section: &str, idea: &str) -> String {
     }
     let mut out = lines.join("\n");
     out.push('\n');
-    out
+    match_line_endings(content, out)
 }
 
 /// The heading line for `name` and the line where its section ends.
@@ -224,7 +225,7 @@ pub fn link_idea(content: &str, line: usize, link: &str) -> String {
     if content.ends_with('\n') {
         out.push(String::new());
     }
-    out.join("\n")
+    match_line_endings(content, out.join("\n"))
 }
 
 /// After the project at `old` (its file name, as ideas link to it) was renamed, appends `link`, a
@@ -263,6 +264,22 @@ mod tests {
         assert_eq!(numbered, "## Fiction\n1. One\n2. Two\n3. Three\n");
         let bullets = add_idea("## Fiction\n- One\n\n## Other\n- X\n", "Fiction", "Two");
         assert_eq!(bullets, "## Fiction\n- One\n- Two\n\n## Other\n- X\n");
+    }
+
+    #[test]
+    fn keeps_windows_line_endings() {
+        assert_eq!(
+            add_idea(
+                "## Fiction\r\n1. One\r\n2. Two\r\n\r\n## Other\r\n",
+                "Fiction",
+                "Three"
+            ),
+            "## Fiction\r\n1. One\r\n2. Two\r\n3. Three\r\n\r\n## Other\r\n"
+        );
+        assert_eq!(
+            link_idea("1. One\r\n2. Two\r\n", 1, "[[two]]"),
+            "1. One\r\n2. Two → [[two]]\r\n"
+        );
     }
 
     #[test]

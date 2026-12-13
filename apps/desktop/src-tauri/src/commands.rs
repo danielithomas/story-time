@@ -30,7 +30,7 @@ use story_time_core::sync;
 use story_time_core::text::thousands;
 use story_time_core::undo::Undo;
 use story_time_core::upgrade;
-use story_time_core::vault::Measured;
+use story_time_core::vault::{Measured, canonical};
 use story_time_core::{Book, Form, NoteKind, Project, Scene, Vault, check, config, words};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
@@ -407,16 +407,14 @@ pub struct Choices {
 
 /// A note path from the interface, accepted only if it is a Markdown file inside the vault.
 fn note_path(vault: &Vault, path: &str) -> CmdResult<PathBuf> {
-    let canonical = Path::new(path)
-        .canonicalize()
-        .map_err(|e| format!("{path}: {e}"))?;
-    let is_markdown = canonical
+    let note = canonical(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+    let is_markdown = note
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-    if !canonical.starts_with(&vault.root) || !is_markdown {
+    if !note.starts_with(&vault.root) || !is_markdown {
         return Err(format!("{path} is not a note on this bookshelf"));
     }
-    Ok(canonical)
+    Ok(note)
 }
 
 /// What a note is, from where it sits in the vault, and the project and book it belongs to.
@@ -977,7 +975,7 @@ pub async fn upgrade_vault(state: State<'_, AppState>) -> CmdResult<String> {
     let vault = state.any_vault()?;
     let plan = upgrade::plan(&vault).or_message()?;
     let backup = upgrade::apply(&vault, &plan, Local::now().naive_local()).or_message()?;
-    Ok(vault.relative(&backup).display().to_string())
+    Ok(vault.display(&backup))
 }
 
 #[tauri::command]
@@ -1235,9 +1233,7 @@ pub struct AddedNote {
 fn added_note(vault: &Vault, added: scaffold::NewNote) -> CmdResult<AddedNote> {
     Ok(AddedNote {
         note: note_ref(&Note::load(&added.path).or_message()?),
-        same_name: added
-            .same_name
-            .map(|path| vault.relative(&path).display().to_string()),
+        same_name: added.same_name.map(|path| vault.display(&path)),
     })
 }
 
@@ -1457,7 +1453,7 @@ pub async fn rename_note(
 ) -> CmdResult<RenamedNote> {
     let vault = state.vault()?;
     let path = note_path(&vault, &path)?;
-    let open = open.and_then(|open| Path::new(&open).canonicalize().ok());
+    let open = open.and_then(|open| canonical(Path::new(&open)).ok());
     let renamed = rename::rename(&vault, &path, name.as_deref()).or_message()?;
     let (_, old_project, old_book) = classify(&vault, &path);
     let (kind, project, book) = classify(&vault, &renamed.path);
@@ -1473,9 +1469,7 @@ pub async fn rename_note(
         name: renamed.name,
         links: renamed.links,
         notes: renamed.notes,
-        same_name: renamed
-            .same_name
-            .map(|path| vault.relative(&path).display().to_string()),
+        same_name: renamed.same_name.map(|path| vault.display(&path)),
         kind,
         old_project,
         old_book,
@@ -1924,7 +1918,7 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
         renames
             .into_iter()
             .map(|(path, to)| Rename {
-                path: vault.relative(&path).display().to_string(),
+                path: vault.display(&path),
                 to,
                 note: rename::can_rename(&vault, &path).then(|| path.display().to_string()),
             })
@@ -1965,7 +1959,7 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
             .unreadable_frontmatter
             .into_iter()
             .map(|(path, error)| Unreadable {
-                path: vault.relative(&path).display().to_string(),
+                path: vault.display(&path),
                 error,
             })
             .collect(),
@@ -2042,9 +2036,9 @@ pub async fn capture_idea(
     ideas::capture(&state.vault()?, section, &text).or_message()
 }
 
-/// Development builds on Linux only: saves a PNG of the window's own contents, so screens can be
-/// checked without capturing anything else on the desktop. The file appears shortly after this
-/// returns.
+/// Development builds on Linux and Windows only: saves a PNG of the window's own contents, made by
+/// the webview itself, so screens can be checked without capturing anything else on the desktop.
+/// The file appears shortly after this returns.
 #[tauri::command]
 pub fn dev_snapshot(path: String, window: WebviewWindow) -> CmdResult<()> {
     #[cfg(all(debug_assertions, target_os = "linux"))]
@@ -2070,9 +2064,61 @@ pub fn dev_snapshot(path: String, window: WebviewWindow) -> CmdResult<()> {
             })
             .map_err(|e| e.to_string())
     }
-    #[cfg(not(all(debug_assertions, target_os = "linux")))]
+    #[cfg(all(debug_assertions, windows))]
+    {
+        window
+            .with_webview(move |webview| {
+                if let Err(error) = capture_preview(&webview, &path) {
+                    eprintln!("snapshot to {path} failed: {error}");
+                }
+            })
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(all(debug_assertions, any(target_os = "linux", windows))))]
     {
         let _ = (path, window);
-        Err("Snapshots are only available in Linux development builds.".to_string())
+        Err("Snapshots are only available in Linux and Windows development builds.".to_string())
+    }
+}
+
+/// Saves what the window's WebView2 shows to `path` as a PNG, through WebView2's CapturePreview.
+/// The file is written when the capture completes, and closed when the handler lets go of it.
+#[cfg(all(debug_assertions, windows))]
+fn capture_preview(
+    webview: &tauri::webview::PlatformWebview,
+    path: &str,
+) -> windows::core::Result<()> {
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+    use windows::Win32::System::Com::{STGM_CREATE, STGM_WRITE};
+    use windows::Win32::UI::Shell::SHCreateStreamOnFileEx;
+    use windows::core::HSTRING;
+
+    // SAFETY: Tauri runs this on the window's own thread, as WebView2 requires, and the stream
+    // stays alive, held by the handler, until the capture has finished with it.
+    unsafe {
+        let core = webview.controller().CoreWebView2()?;
+        let stream = SHCreateStreamOnFileEx(
+            &HSTRING::from(path),
+            (STGM_CREATE | STGM_WRITE).0,
+            FILE_ATTRIBUTE_NORMAL.0,
+            true,
+            None,
+        )?;
+        let file = stream.clone();
+        let shown = path.to_string();
+        let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+            drop(file);
+            if let Err(error) = result {
+                eprintln!("snapshot to {shown} failed: {error}");
+            }
+            Ok(())
+        }));
+        core.CapturePreview(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            &stream,
+            &handler,
+        )
     }
 }

@@ -76,6 +76,16 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
+    fn was_built_with_unix_line_endings() {
+        for (path, text) in FILES {
+            assert!(
+                !text.contains('\r'),
+                "{path} was built with Windows line endings: check out with the repository's .gitattributes"
+            );
+        }
+    }
+
+    #[test]
     fn the_example_is_a_clean_book_whose_words_are_a_starting_point() {
         let dir = TempDir::new().unwrap();
         let root = create_bookshelf(dir.path(), "Stories").unwrap();

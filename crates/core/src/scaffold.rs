@@ -138,12 +138,13 @@ pub(crate) fn add_line(path: &Path, line: &str) -> Result<Step> {
     if existing.lines().any(|existing| existing.trim() == line) {
         return Ok(Step::Kept(path.to_path_buf()));
     }
+    let ending = crate::text::line_ending(&existing);
     let separator = if existing.is_empty() || existing.ends_with('\n') {
         ""
     } else {
-        "\n"
+        ending
     };
-    fs::write(path, format!("{existing}{separator}{line}\n"))
+    fs::write(path, format!("{existing}{separator}{line}{ending}"))
         .with_context(|| format!("writing {}", path.display()))?;
     Ok(if existing.is_empty() {
         Step::Created(path.to_path_buf())
@@ -219,7 +220,7 @@ pub fn create_project(
     }
     let dir = vault.root.join(&slug);
     if dir.exists() {
-        bail!("{} already exists", vault.relative(&dir).display());
+        bail!("{} already exists", vault.display(&dir));
     }
     for kind in NoteKind::ALL.into_iter().filter(|kind| kind.is_bible()) {
         let folder = dir.join(BIBLE_DIR).join(kind.folder());
@@ -337,7 +338,7 @@ fn create_book(
         bail!(
             "{} was created, but the project note changed on disk before the book could be \
              listed in it. Add it under ## Books.",
-            vault.relative(&dir).display()
+            vault.display(&dir)
         );
     }
     Book::load(&dir, &project.slug)?.context("the book note was not created")
@@ -393,10 +394,7 @@ pub fn start_project(
             let content = fs::read_to_string(&ideas_path)
                 .with_context(|| format!("reading {}", ideas_path.display()))?;
             let idea = ideas::find_idea(&content, name).with_context(|| {
-                format!(
-                    "no idea named \"{name}\" in {}",
-                    vault.relative(&ideas_path).display()
-                )
+                format!("no idea named \"{name}\" in {}", vault.display(&ideas_path))
             })?;
             Some((content, idea))
         }
@@ -495,7 +493,7 @@ pub fn add_scene(
             bail!(
                 "{} was created, but the book note changed on disk before the scene could be \
                  listed in its contents, so it is unplaced",
-                vault.relative(&new.path).display()
+                vault.display(&new.path)
             );
         }
     }
@@ -756,6 +754,21 @@ mod tests {
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 10, 30).unwrap()
+    }
+
+    #[test]
+    fn adds_a_line_in_the_file_s_own_line_endings() {
+        let dir = TempDir::new().unwrap();
+        let ignore = dir.path().join(".gitignore");
+        fs::write(&ignore, "*.tmp\r\n").unwrap();
+        add_line(&ignore, "build/").unwrap();
+        assert_eq!(fs::read_to_string(&ignore).unwrap(), "*.tmp\r\nbuild/\r\n");
+        fs::write(&ignore, "*.tmp\r\n*.bak").unwrap();
+        add_line(&ignore, "build/").unwrap();
+        assert_eq!(
+            fs::read_to_string(&ignore).unwrap(),
+            "*.tmp\r\n*.bak\r\nbuild/\r\n"
+        );
     }
 
     #[test]
