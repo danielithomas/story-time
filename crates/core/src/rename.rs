@@ -26,7 +26,7 @@ use crate::project::{BIBLE_DIR, Book, NoteKind, Project, RESERVED};
 use crate::scaffold::{project_stems, stems};
 use crate::scratchpad;
 use crate::text::{name_from_file, slugify, unique_slug};
-use crate::vault::{Vault, markdown_files};
+use crate::vault::{Vault, canonical, markdown_files};
 
 /// What a rename did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,9 +176,7 @@ pub fn find(vault: &Vault, cwd: &Path, query: &str) -> Result<PathBuf> {
     for base in [cwd, vault.root.as_path()] {
         let path = base.join(query);
         if path.is_file() {
-            return path
-                .canonicalize()
-                .with_context(|| format!("reading {}", path.display()));
+            return canonical(&path).with_context(|| format!("reading {}", path.display()));
         }
     }
     let wanted = query.trim().trim_end_matches(".md");

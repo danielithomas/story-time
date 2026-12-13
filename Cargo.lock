@@ -3405,6 +3405,7 @@ dependencies = [
  "chrono",
  "deunicode",
  "dirs",
+ "dunce",
  "getrandom 0.4.3",
  "regex",
  "serde",

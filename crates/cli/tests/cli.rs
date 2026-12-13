@@ -45,6 +45,7 @@ fn a_project_from_idea_to_manuscript() {
 
     let init = ok(root, &["init"]);
     assert!(init.contains("created  templates/scene.md"), "{init}");
+    assert!(!init.contains(r"\\?\"), "a path people can read: {init}");
     assert!(root.join(".obsidian/templates.json").is_file());
 
     let new = ok(

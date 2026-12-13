@@ -210,9 +210,10 @@ pub fn plan(vault: &Vault) -> Result<Plan> {
         worlds.push(world);
     }
 
-    // Nothing may land on another file.
-    let lower = |path: &Path| path.to_string_lossy().to_lowercase();
-    let sources: HashSet<String> = planner.moves.iter().map(|(from, _)| lower(from)).collect();
+    // Nothing may land on another file. Paths are compared folder by folder, so a path from the
+    // config such as `Scratchpad/Ideas.md` matches one made with Windows' `\`.
+    let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let sources: HashSet<PathBuf> = planner.moves.iter().map(|(from, _)| lower(from)).collect();
     let created = worlds
         .iter()
         .flat_map(|world| [&world.note, &world.timeline]);

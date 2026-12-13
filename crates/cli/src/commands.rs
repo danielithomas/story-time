@@ -20,7 +20,7 @@ use story_time_core::scratchpad::{self, Scratchpad};
 use story_time_core::search;
 use story_time_core::sync;
 use story_time_core::upgrade;
-use story_time_core::vault::Measured;
+use story_time_core::vault::{Measured, canonical};
 use story_time_core::{Book, Form, NoteKind, Scene, Vault};
 
 use crate::json;
@@ -28,9 +28,7 @@ use crate::output::{Align, Table, bar, percent, plural, signed, thousands, wrap}
 use crate::reports;
 
 pub fn init(root: &Path, force: bool, example: bool, now: NaiveDateTime) -> Result<()> {
-    let root = root
-        .canonicalize()
-        .with_context(|| format!("{} not found", root.display()))?;
+    let root = canonical(root).with_context(|| format!("{} not found", root.display()))?;
     let steps = scaffold::init_vault(&root, force)?;
     let vault = Vault::open(&root)?;
     println!("Bookshelf: {}", root.display());

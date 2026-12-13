@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use crate::note::{Note, split_frontmatter};
 use crate::project::{BIBLE_DIR, BOOKS_DIR, NoteKind, Project, RESEARCH_DIR, SCRATCHPAD_DIR};
 use crate::scratchpad;
-use crate::vault::{Vault, files_under, is_note};
+use crate::vault::{Vault, canonical, files_under, is_note};
 
 /// What a note is, from where it sits on the bookshelf, and the project and book it belongs to,
 /// by their slugs.
@@ -256,7 +256,7 @@ pub fn find(vault: &Vault, cwd: &Path, query: &str) -> Result<PathBuf> {
         let path = base.join(query);
         // A path to a file elsewhere is answered as any other name that isn't a note's, so
         // nothing is said about what lies outside the bookshelf.
-        if let Ok(path) = path.canonicalize()
+        if let Ok(path) = canonical(&path)
             && listed.iter().any(|note| note.path == path)
         {
             return Ok(path);

@@ -29,6 +29,13 @@ pub fn data_dir() -> Result<PathBuf> {
         .join("story-time"))
 }
 
+/// The absolute path to `path`, with links resolved, as [`fs::canonicalize`] makes it but without
+/// the `\\?\` that Windows puts in front wherever the path works without it, so people never see
+/// it. Use it for every path compared with [`Vault::root`], so the two agree.
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    dunce::canonicalize(path)
+}
+
 /// FNV-1a: a small hash that, unlike std's, stays the same across Rust versions.
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
@@ -51,9 +58,8 @@ impl Vault {
 
     pub fn open(root: impl AsRef<Path>) -> Result<Vault> {
         let root = root.as_ref();
-        let root = root
-            .canonicalize()
-            .with_context(|| format!("folder {} not found", root.display()))?;
+        let root =
+            canonical(root).with_context(|| format!("folder {} not found", root.display()))?;
         if !root.is_dir() {
             bail!("{} is not a folder", root.display());
         }
@@ -329,6 +335,26 @@ pub(crate) fn is_hidden(path: &Path) -> bool {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn its_root_is_a_path_people_can_read() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join(".obsidian")).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        assert!(
+            !vault.root.to_string_lossy().starts_with(r"\\?\"),
+            "{}",
+            vault.root.display()
+        );
+        assert!(vault.root.is_absolute());
+        let note = vault.root.join("note.md");
+        fs::write(&note, "Text.\n").unwrap();
+        assert!(
+            canonical(&dir.path().join("note.md"))
+                .unwrap()
+                .starts_with(&vault.root)
+        );
+    }
 
     #[test]
     fn shows_paths_in_the_vault_with_slashes() {

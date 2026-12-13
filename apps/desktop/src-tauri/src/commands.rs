@@ -30,7 +30,7 @@ use story_time_core::sync;
 use story_time_core::text::thousands;
 use story_time_core::undo::Undo;
 use story_time_core::upgrade;
-use story_time_core::vault::Measured;
+use story_time_core::vault::{Measured, canonical};
 use story_time_core::{Book, Form, NoteKind, Project, Scene, Vault, check, config, words};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
@@ -407,16 +407,14 @@ pub struct Choices {
 
 /// A note path from the interface, accepted only if it is a Markdown file inside the vault.
 fn note_path(vault: &Vault, path: &str) -> CmdResult<PathBuf> {
-    let canonical = Path::new(path)
-        .canonicalize()
-        .map_err(|e| format!("{path}: {e}"))?;
-    let is_markdown = canonical
+    let note = canonical(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+    let is_markdown = note
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-    if !canonical.starts_with(&vault.root) || !is_markdown {
+    if !note.starts_with(&vault.root) || !is_markdown {
         return Err(format!("{path} is not a note on this bookshelf"));
     }
-    Ok(canonical)
+    Ok(note)
 }
 
 /// What a note is, from where it sits in the vault, and the project and book it belongs to.
@@ -1455,7 +1453,7 @@ pub async fn rename_note(
 ) -> CmdResult<RenamedNote> {
     let vault = state.vault()?;
     let path = note_path(&vault, &path)?;
-    let open = open.and_then(|open| Path::new(&open).canonicalize().ok());
+    let open = open.and_then(|open| canonical(Path::new(&open)).ok());
     let renamed = rename::rename(&vault, &path, name.as_deref()).or_message()?;
     let (_, old_project, old_book) = classify(&vault, &path);
     let (kind, project, book) = classify(&vault, &renamed.path);
