@@ -2036,9 +2036,9 @@ pub async fn capture_idea(
     ideas::capture(&state.vault()?, section, &text).or_message()
 }
 
-/// Development builds on Linux only: saves a PNG of the window's own contents, so screens can be
-/// checked without capturing anything else on the desktop. The file appears shortly after this
-/// returns.
+/// Development builds on Linux and Windows only: saves a PNG of the window's own contents, made by
+/// the webview itself, so screens can be checked without capturing anything else on the desktop.
+/// The file appears shortly after this returns.
 #[tauri::command]
 pub fn dev_snapshot(path: String, window: WebviewWindow) -> CmdResult<()> {
     #[cfg(all(debug_assertions, target_os = "linux"))]
@@ -2064,9 +2064,61 @@ pub fn dev_snapshot(path: String, window: WebviewWindow) -> CmdResult<()> {
             })
             .map_err(|e| e.to_string())
     }
-    #[cfg(not(all(debug_assertions, target_os = "linux")))]
+    #[cfg(all(debug_assertions, windows))]
+    {
+        window
+            .with_webview(move |webview| {
+                if let Err(error) = capture_preview(&webview, &path) {
+                    eprintln!("snapshot to {path} failed: {error}");
+                }
+            })
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(all(debug_assertions, any(target_os = "linux", windows))))]
     {
         let _ = (path, window);
-        Err("Snapshots are only available in Linux development builds.".to_string())
+        Err("Snapshots are only available in Linux and Windows development builds.".to_string())
+    }
+}
+
+/// Saves what the window's WebView2 shows to `path` as a PNG, through WebView2's CapturePreview.
+/// The file is written when the capture completes, and closed when the handler lets go of it.
+#[cfg(all(debug_assertions, windows))]
+fn capture_preview(
+    webview: &tauri::webview::PlatformWebview,
+    path: &str,
+) -> windows::core::Result<()> {
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+    use windows::Win32::System::Com::{STGM_CREATE, STGM_WRITE};
+    use windows::Win32::UI::Shell::SHCreateStreamOnFileEx;
+    use windows::core::HSTRING;
+
+    // SAFETY: Tauri runs this on the window's own thread, as WebView2 requires, and the stream
+    // stays alive, held by the handler, until the capture has finished with it.
+    unsafe {
+        let core = webview.controller().CoreWebView2()?;
+        let stream = SHCreateStreamOnFileEx(
+            &HSTRING::from(path),
+            (STGM_CREATE | STGM_WRITE).0,
+            FILE_ATTRIBUTE_NORMAL.0,
+            true,
+            None,
+        )?;
+        let file = stream.clone();
+        let shown = path.to_string();
+        let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+            drop(file);
+            if let Err(error) = result {
+                eprintln!("snapshot to {shown} failed: {error}");
+            }
+            Ok(())
+        }));
+        core.CapturePreview(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            &stream,
+            &handler,
+        )
     }
 }

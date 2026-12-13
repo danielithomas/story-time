@@ -503,18 +503,22 @@ fn reports_as_json() {
     assert!(ok(root, &["ideas"]).contains("Sample Story: A premise."));
 }
 
-// Only Linux honours XDG_DATA_HOME, so elsewhere this would write to the real data folder.
-#[cfg(target_os = "linux")]
+// XDG_* keeps the test away from the real folders on Linux, and STORY_TIME_*_DIR, which only
+// development builds read, everywhere else.
+#[cfg(any(target_os = "linux", debug_assertions))]
 #[test]
 fn backs_up_outside_the_bookshelf() {
     let dir = vault();
     let data = TempDir::new().unwrap();
+    let own = data.path().join("story-time");
     let backup = || {
         let output = Command::new(env!("CARGO_BIN_EXE_story-time"))
             .arg("backup")
             .current_dir(dir.path())
             .env("XDG_DATA_HOME", data.path())
             .env("XDG_CONFIG_HOME", data.path())
+            .env("STORY_TIME_DATA_DIR", &own)
+            .env("STORY_TIME_CONFIG_DIR", &own)
             .env_remove("STORY_TIME_BOOKSHELF")
             .env_remove("STORY_TIME_VAULT")
             .output()
@@ -528,11 +532,9 @@ fn backs_up_outside_the_bookshelf() {
     };
     let first = backup();
     let shelf = dir.path().file_name().unwrap().to_string_lossy();
+    let folder = own.join("backups").join(format!("{shelf}-"));
     assert!(
-        first.starts_with(&format!(
-            "Backed up to {}/story-time/backups/{shelf}-",
-            data.path().display()
-        )),
+        first.starts_with(&format!("Backed up to {}", folder.display())),
         "{first}"
     );
     assert!(backup().starts_with("Nothing has changed"));
@@ -556,6 +558,7 @@ fn finds_the_bookshelf_by_its_old_names_too() {
             .arg("today")
             .current_dir(elsewhere.path())
             .env("XDG_CONFIG_HOME", elsewhere.path())
+            .env("STORY_TIME_CONFIG_DIR", elsewhere.path())
             .env_remove("STORY_TIME_BOOKSHELF")
             .env_remove("STORY_TIME_VAULT");
         if let Some(var) = var {

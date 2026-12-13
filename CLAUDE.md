@@ -15,7 +15,7 @@ cd apps/desktop && npm run check            # svelte-check: keep at zero errors 
 cd apps/desktop && npm run tauri dev        # run the desktop app
 ```
 
-To see the desktop screens, use the snapshot tour (README, "Checking the desktop screens") with `XDG_CONFIG_HOME`/`XDG_DATA_HOME` pointed at a throwaway vault. Don't use desktop screenshot tools such as `spectacle`: they capture whatever window has focus, which can be a private browser window. Stop the app with `pkill -x story-time-desk`; `pkill -f` patterns that appear in your own command line kill your own shell.
+To see the desktop screens, use the snapshot tour (README, "Checking the desktop screens") pointed at a throwaway vault: `XDG_CONFIG_HOME`/`XDG_DATA_HOME` on Linux; `STORY_TIME_CONFIG_DIR`/`STORY_TIME_DATA_DIR` (read only by development builds) and `WEBVIEW2_USER_DATA_FOLDER` on Windows. Don't use desktop screenshot tools such as `spectacle`: they capture whatever window has focus, which can be a private browser window. Stop the app with `pkill -x story-time-desk` on Linux (`pkill -f` patterns that appear in your own command line kill your own shell), or by its process ID on Windows.
 
 Releases are built by `.github/workflows/release.yml` when a `vX.Y.Z` tag is pushed (README, "Releases"). The tag must equal the version in `Cargo.toml`, `apps/desktop/package.json` and `apps/desktop/src-tauri/tauri.conf.json`. Never attach locally built binaries to a release: they embed the build machine's home-directory paths.
 

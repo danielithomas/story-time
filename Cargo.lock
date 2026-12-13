@@ -3433,6 +3433,8 @@ dependencies = [
  "toml 1.1.8+spec-1.1.0",
  "trash",
  "webkit2gtk",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

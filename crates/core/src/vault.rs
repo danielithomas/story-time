@@ -22,8 +22,12 @@ pub struct Vault {
 
 /// Story Time's data folder on this computer. It holds what belongs to the computer rather than
 /// to a bookshelf, such as backups and undo history, outside the bookshelf so a synced folder
-/// doesn't carry it elsewhere and git doesn't see it.
+/// doesn't carry it elsewhere and git doesn't see it. A development build uses
+/// `STORY_TIME_DATA_DIR` instead, if that's set (see [`config::dev_folder`]).
 pub fn data_dir() -> Result<PathBuf> {
+    if let Some(dir) = config::dev_folder("STORY_TIME_DATA_DIR") {
+        return Ok(dir);
+    }
     Ok(dirs::data_dir()
         .context("this system has no data folder")?
         .join("story-time"))
