@@ -4,7 +4,7 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
@@ -203,7 +203,7 @@ pub fn write(book: &Book, config: &Config, format: Format, out: &Path) -> Result
 
 /// One of pandoc's own data files, such as its default reference document.
 fn pandoc_data(name: &str, format: Format) -> Result<Vec<u8>> {
-    let output = match Command::new("pandoc")
+    let output = match crate::system::command("pandoc")
         .args(["--print-default-data-file", name])
         .output()
     {
@@ -232,7 +232,7 @@ pub fn export(markdown: &str, out: &Path, format: Format, reference: Option<&Pat
     if format == Format::Markdown {
         return fs::write(out, markdown).with_context(|| format!("writing {}", out.display()));
     }
-    let mut command = Command::new("pandoc");
+    let mut command = crate::system::command("pandoc");
     command
         .args(["--from", "markdown", "--standalone", "--output"])
         .arg(out);
