@@ -1,0 +1,5 @@
+# Check text files out with LF line endings on every system, whatever core.autocrlf says. The
+# built-in templates and example notes are compiled into story-time with include_str!, so a
+# Windows checkout with CRLF endings would otherwise put them into every note a Windows build
+# creates (as on GitHub's Windows runners, which set core.autocrlf).
+* text=auto eol=lf

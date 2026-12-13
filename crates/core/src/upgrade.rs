@@ -798,6 +798,16 @@ mod tests {
         fs::write(path, content).unwrap();
     }
 
+    #[test]
+    fn old_templates_were_built_with_unix_line_endings() {
+        for (name, text) in OLD_TEMPLATES {
+            assert!(
+                !text.contains('\r'),
+                "{name} was built with Windows line endings: check out with the repository's .gitattributes"
+            );
+        }
+    }
+
     fn read(root: &Path, path: &str) -> String {
         fs::read_to_string(root.join(path)).unwrap()
     }

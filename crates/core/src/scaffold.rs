@@ -138,12 +138,13 @@ pub(crate) fn add_line(path: &Path, line: &str) -> Result<Step> {
     if existing.lines().any(|existing| existing.trim() == line) {
         return Ok(Step::Kept(path.to_path_buf()));
     }
+    let ending = crate::text::line_ending(&existing);
     let separator = if existing.is_empty() || existing.ends_with('\n') {
         ""
     } else {
-        "\n"
+        ending
     };
-    fs::write(path, format!("{existing}{separator}{line}\n"))
+    fs::write(path, format!("{existing}{separator}{line}{ending}"))
         .with_context(|| format!("writing {}", path.display()))?;
     Ok(if existing.is_empty() {
         Step::Created(path.to_path_buf())
@@ -756,6 +757,21 @@ mod tests {
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 10, 30).unwrap()
+    }
+
+    #[test]
+    fn adds_a_line_in_the_file_s_own_line_endings() {
+        let dir = TempDir::new().unwrap();
+        let ignore = dir.path().join(".gitignore");
+        fs::write(&ignore, "*.tmp\r\n").unwrap();
+        add_line(&ignore, "build/").unwrap();
+        assert_eq!(fs::read_to_string(&ignore).unwrap(), "*.tmp\r\nbuild/\r\n");
+        fs::write(&ignore, "*.tmp\r\n*.bak").unwrap();
+        add_line(&ignore, "build/").unwrap();
+        assert_eq!(
+            fs::read_to_string(&ignore).unwrap(),
+            "*.tmp\r\n*.bak\r\nbuild/\r\n"
+        );
     }
 
     #[test]

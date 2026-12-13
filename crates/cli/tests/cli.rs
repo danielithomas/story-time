@@ -1,7 +1,7 @@
 //! End-to-end: drive the binary against a throwaway vault shaped like the real one.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use tempfile::TempDir;
@@ -340,6 +340,58 @@ fn the_example_book() {
     );
     let again = run(root, &["init", "--example"]);
     assert!(!again.status.success(), "only once");
+}
+
+/// Every Markdown file under `dir`, leaving out hidden folders.
+fn markdown_files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().unwrap().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            found.extend(markdown_files(&path));
+        } else if path.extension().is_some_and(|ext| ext == "md") {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// Git on Windows, and some Windows editors, save notes with Windows line endings. They read the
+/// same, and keep their line endings when story-time changes them.
+#[test]
+fn a_bookshelf_with_windows_line_endings() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    ok(root, &["init", "--example"]);
+    fs::create_dir_all(root.join("scratchpad")).unwrap();
+    fs::write(root.join("scratchpad/ideas.md"), IDEAS).unwrap();
+    let stats = ok(root, &["stats", "--json"]);
+    let outline = ok(root, &["outline"]);
+    for path in markdown_files(root) {
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.replace('\n', "\r\n")).unwrap();
+    }
+    assert_eq!(ok(root, &["stats", "--json"]), stats);
+    assert_eq!(ok(root, &["outline"]), outline);
+    let check = ok(root, &["check"]);
+    assert!(check.contains("Nothing to report."), "{check}");
+
+    ok(root, &["add", "scene", "Landfall"]);
+    ok(root, &["rename", "The Writer", "The Author"]);
+    ok(root, &["idea", "Harbour Lights: A premise."]);
+    let outline = ok(root, &["outline"]);
+    assert!(outline.contains("Landfall"), "{outline}");
+    for path in markdown_files(root) {
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.replace("\r\n", "").contains('\n'),
+            "{} now has Unix line endings too:\n{text}",
+            path.display()
+        );
+    }
 }
 
 #[test]
