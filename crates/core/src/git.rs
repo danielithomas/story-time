@@ -453,9 +453,10 @@ impl Repository {
 
 /// `git`, run in `dir`. The variables a git hook sets are cleared, so the repository is found from
 /// the folder; git never waits for a password typed in a terminal; and settings that would change
-/// what git prints or copies are turned off.
+/// what git prints or copies are turned off. It never opens a window of its own (see
+/// [`crate::system::command`]).
 pub(crate) fn git(dir: &Path) -> Command {
-    let mut command = Command::new("git");
+    let mut command = crate::system::command("git");
     command
         .current_dir(dir)
         .env_remove("GIT_DIR")
