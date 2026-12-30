@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { createEditor, type ProseEditor } from "../lib/editor";
-  import { app, compareVersions, decideVersion, edited, keepMine, takeTheirs } from "../lib/store.svelte";
+  import { app, compareVersions, decideVersion, edited, keepMine, otherVersion, takeTheirs } from "../lib/store.svelte";
   import Compare from "./Compare.svelte";
 
   let host: HTMLDivElement;
@@ -27,8 +27,8 @@
   });
 
   // A note changed here and on another computer before they synced, and its two versions compared.
-  const twoVersions = $derived(!!app.doc && app.sync.waiting.some((waiting) => waiting.path === app.doc?.path));
-  const comparing = $derived(twoVersions && !!app.compare && app.compare.path === app.doc?.path);
+  const other = $derived(otherVersion());
+  const comparing = $derived(!!other && !!app.compare && app.compare.path === app.doc?.path);
   let choosing = $state(false);
 
   async function choose(useOther: boolean) {
@@ -70,14 +70,20 @@
   {#if comparing}
     <Compare />
   {:else}
-    {#if twoVersions && app.saveState !== "conflict"}
+    {#if other && app.saveState !== "conflict"}
       <div class="conflict" role="alert">
-        <span>
-          This note was changed here and on another computer before they synced. Story Time kept this computer's
-          version.
+        <span title={other.copy ?? undefined}>
+          {#if other.copy}
+            This note was changed in two places at once, so {other.service ?? "your cloud storage"} kept a second copy of it.
+          {:else}
+            This note was changed here and on another computer before they synced. Story Time kept this computer's
+            version.
+          {/if}
         </span>
         <button class="btn" onclick={compareVersions}>Compare the two</button>
-        <button class="btn" disabled={choosing} onclick={() => choose(true)}>Use the other version</button>
+        <button class="btn" disabled={choosing} onclick={() => choose(true)}>
+          {other.copy ? "Use the copy" : "Use the other version"}
+        </button>
         <button class="btn primary" disabled={choosing} onclick={() => choose(false)}>Keep this one</button>
       </div>
     {/if}

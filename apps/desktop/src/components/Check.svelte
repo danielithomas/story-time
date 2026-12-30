@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from "../lib/api";
-  import { addNote, addOtherName, allNotes, app, openNote, renameNote, toastError } from "../lib/store.svelte";
+  import { addNote, addOtherName, allNotes, app, openNote, openWaiting, renameNote, toastError } from "../lib/store.svelte";
   import type { BibleKind, CheckReport } from "../lib/types";
 
   let report = $state<CheckReport | null>(null);
@@ -42,6 +42,7 @@
 
   const clean = $derived(
     !!report &&
+      !report.copies.length &&
       !report.undocumented.length &&
       !report.ambiguousLinks.length &&
       !report.aliasLinks.length &&
@@ -76,6 +77,21 @@
   {#if report}
     {#if clean}
       <p class="clean">Nothing to report.</p>
+    {/if}
+
+    {#if report.copies.length}
+      <section>
+        <h2>Notes with two versions</h2>
+        <p class="muted">Changed in two places at once, so your cloud storage kept a second copy. It isn't counted or exported.</p>
+        <ul>
+          {#each report.copies as item (item.copy)}
+            <li>
+              <strong>{item.title}</strong> <span class="muted">{item.copy}</span>
+              <span class="actions"><button class="btn" onclick={() => openWaiting(item.note)}>Choose…</button></span>
+            </li>
+          {/each}
+        </ul>
+      </section>
     {/if}
 
     {#if report.undocumented.length}

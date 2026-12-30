@@ -9,7 +9,18 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
-import { app, bookScenes, openNewBook, openNewProject, openNote, toggleFocus, VIEWS, type View } from "./store.svelte";
+import {
+  app,
+  bookScenes,
+  compareVersions,
+  openNewBook,
+  openNewProject,
+  openNote,
+  openWaiting,
+  toggleFocus,
+  VIEWS,
+  type View,
+} from "./store.svelte";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -166,6 +177,9 @@ async function snapshotTour(dir: string) {
     ],
   ];
   await wait(1500);
+  // On a bookshelf with a note that has two versions, how the writer chooses between them.
+  const waiting = app.sync.waiting.at(-1);
+  if (waiting) shots.unshift(["two-versions", () => openWaiting(waiting.path)], ["compare", () => compareVersions()]);
   for (const [name, show] of shots) {
     await show();
     await wait(name === "typed" ? 3500 : 1500);

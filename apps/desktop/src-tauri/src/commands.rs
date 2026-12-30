@@ -14,6 +14,7 @@ use story_time_core::chart;
 use story_time_core::compare;
 use story_time_core::compile::{self, Format};
 use story_time_core::contents::{self, ChapterSpot, Contents, Moved, Place, Spot};
+use story_time_core::copies;
 use story_time_core::delete;
 use story_time_core::git;
 use story_time_core::history::History;
@@ -803,22 +804,75 @@ pub async fn push_in_background(state: State<'_, AppState>) -> CmdResult<()> {
 pub struct WaitingNote {
     path: String,
     title: String,
+    /// Where the other version is, if cloud storage kept it in a second copy of the note. A
+    /// bookshelf synced through git has it in its history instead.
+    copy: Option<String>,
+    /// The cloud storage service, if its folder's name says which it is.
+    service: Option<String>,
 }
 
-/// Notes changed here and on another computer, waiting for the writer to choose a version.
+/// Notes changed here and on another computer, waiting for the writer to choose a version. A
+/// note with several copies is there once for each.
 #[tauri::command]
 pub async fn waiting_notes(state: State<'_, AppState>) -> CmdResult<Vec<WaitingNote>> {
     let vault = state.vault()?;
-    let waiting = sync::waiting(&vault).or_message()?;
-    Ok(waiting
-        .into_iter()
-        .map(|waiting| WaitingNote {
-            title: Note::load(&waiting.path)
-                .map(|note| note.title())
-                .unwrap_or_default(),
+    let service = git::synced_folder(&vault.root).map(String::from);
+    let title = |path: &Path| {
+        Note::load(path)
+            .map(|note| note.title())
+            .unwrap_or_default()
+    };
+    let copies = copies::waiting(&vault).or_message()?.into_iter();
+    let copies = copies.map(|copy| WaitingNote {
+        title: title(&copy.note),
+        path: copy.note.display().to_string(),
+        copy: Some(copy.path.display().to_string()),
+        service: service.clone(),
+    });
+    let mut waiting = Vec::new();
+    if vault.config.keep_history {
+        let synced = sync::waiting(&vault).or_message()?.into_iter();
+        waiting.extend(synced.map(|waiting| WaitingNote {
+            title: title(&waiting.path),
             path: waiting.path.display().to_string(),
+            copy: None,
+            service: None,
+        }));
+    }
+    waiting.extend(copies);
+    Ok(waiting)
+}
+
+/// The other version of a waiting note: in its second copy, or in the bookshelf's history.
+enum OtherVersion {
+    Copy(copies::Copy),
+    Synced,
+}
+
+impl OtherVersion {
+    fn of(vault: &Vault, note: &Path, copy: Option<&str>) -> CmdResult<OtherVersion> {
+        Ok(match copy {
+            Some(copy) => {
+                let copy = note_path(vault, copy)?;
+                OtherVersion::Copy(copies::find(note, &copy).or_message()?)
+            }
+            None => OtherVersion::Synced,
         })
-        .collect())
+    }
+
+    fn text(&self, vault: &Vault, note: &Path) -> CmdResult<String> {
+        match self {
+            OtherVersion::Copy(copy) => fs::read_to_string(&copy.path).or_message(),
+            OtherVersion::Synced => sync::other_version(vault, note).or_message(),
+        }
+    }
+
+    fn decide(&self, vault: &Vault, note: &Path, choice: sync::Choice) -> CmdResult<()> {
+        match self {
+            OtherVersion::Copy(copy) => copies::decide(copy, choice, to_trash).or_message(),
+            OtherVersion::Synced => sync::decide(vault, note, choice).or_message(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -826,6 +880,8 @@ pub async fn waiting_notes(state: State<'_, AppState>) -> CmdResult<Vec<WaitingN
 pub struct Compared {
     /// Identifies this computer's version as it was compared.
     hash: String,
+    /// Identifies the other version, which cloud storage may still change.
+    other_hash: String,
     properties: Vec<PropertyDifference>,
     parts: Vec<ComparedPart>,
 }
@@ -868,16 +924,22 @@ fn compared_pieces(pieces: Vec<compare::Piece>) -> Vec<ComparedPiece> {
         .collect()
 }
 
-/// Compares this computer's version of a waiting note with the other computer's.
+/// Compares this computer's version of a waiting note with the other computer's, or with the
+/// second copy at `copy`.
 #[tauri::command]
-pub async fn compare_versions(path: String, state: State<'_, AppState>) -> CmdResult<Compared> {
+pub async fn compare_versions(
+    path: String,
+    copy: Option<String>,
+    state: State<'_, AppState>,
+) -> CmdResult<Compared> {
     let vault = state.vault()?;
     let path = note_path(&vault, &path)?;
     let here = fs::read_to_string(&path).or_message()?;
-    let other = sync::other_version(&vault, &path).or_message()?;
+    let other = OtherVersion::of(&vault, &path, copy.as_deref())?.text(&vault, &path)?;
     let comparison = compare::compare(&here, &other);
     Ok(Compared {
         hash: note::content_hash(&here),
+        other_hash: note::content_hash(&other),
         properties: comparison
             .properties
             .into_iter()
@@ -903,11 +965,13 @@ pub async fn compare_versions(path: String, state: State<'_, AppState>) -> CmdRe
 
 /// Settles a waiting note with a version put together from both: the other computer's value of
 /// each property in `properties`, and at each difference, `here`, `other` or `both`. Nothing is
-/// written if the note changed since it was compared (`base_hash`).
+/// written if either version changed since they were compared (`base_hash` and `other_hash`).
 #[tauri::command]
 pub async fn combine_versions(
     path: String,
+    copy: Option<String>,
     base_hash: String,
+    other_hash: String,
     properties: Vec<String>,
     picks: Vec<String>,
     state: State<'_, AppState>,
@@ -915,7 +979,9 @@ pub async fn combine_versions(
     let vault = state.vault()?;
     let path = note_path(&vault, &path)?;
     let here = fs::read_to_string(&path).or_message()?;
-    if note::content_hash(&here) != base_hash {
+    let version = OtherVersion::of(&vault, &path, copy.as_deref())?;
+    let other = version.text(&vault, &path)?;
+    if note::content_hash(&here) != base_hash || note::content_hash(&other) != other_hash {
         return Err(
             "This note changed while you were comparing. Compare the two versions again.".into(),
         );
@@ -929,15 +995,15 @@ pub async fn combine_versions(
             other => Err(format!("unknown choice {other}")),
         })
         .collect::<CmdResult<Vec<_>>>()?;
-    let other = sync::other_version(&vault, &path).or_message()?;
     let combined = compare::combine(&here, &other, &properties, &picks).or_message()?;
-    sync::decide(&vault, &path, sync::Choice::Combined(combined)).or_message()
+    version.decide(&vault, &path, sync::Choice::Combined(combined))
 }
 
 /// Settles a waiting note, using the other computer's version or keeping this one.
 #[tauri::command]
 pub async fn decide_version(
     path: String,
+    copy: Option<String>,
     use_other: bool,
     state: State<'_, AppState>,
 ) -> CmdResult<()> {
@@ -948,7 +1014,7 @@ pub async fn decide_version(
     } else {
         sync::Choice::ThisOne
     };
-    sync::decide(&vault, &path, choice).or_message()
+    OtherVersion::of(&vault, &path, copy.as_deref())?.decide(&vault, &path, choice)
 }
 
 /// Copies a bookshelf from the repository at `address` into a new folder in `place`, and opens it.
@@ -1962,9 +2028,21 @@ pub struct Rename {
     note: Option<String>,
 }
 
+/// A note with a second copy that cloud storage kept.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondCopy {
+    /// The note's full path, and its name.
+    note: String,
+    title: String,
+    /// The copy's path on the bookshelf.
+    copy: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckReport {
+    copies: Vec<SecondCopy>,
     undocumented: Vec<Mention>,
     ambiguous_links: Vec<Mention>,
     alias_links: Vec<Mention>,
@@ -2219,6 +2297,17 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
             .collect()
     };
     Ok(CheckReport {
+        copies: report
+            .copies
+            .into_iter()
+            .map(|copy| SecondCopy {
+                title: Note::load(&copy.note)
+                    .map(|note| note.title())
+                    .unwrap_or_default(),
+                note: copy.note.display().to_string(),
+                copy: vault.display(&copy.path),
+            })
+            .collect(),
         undocumented: mentions(report.undocumented),
         ambiguous_links: mentions(report.ambiguous_links),
         alias_links: mentions(report.alias_links),

@@ -9,18 +9,20 @@
 //! Logs started before IDs have the header `timestamp,project,words`. Rows are read by position,
 //! so those logs read the same.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use chrono::{NaiveDate, NaiveDateTime};
 
+use crate::copies::could_be_copy;
+
 const HEADER: &str = "timestamp,id,words";
 const TIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Snapshot {
     pub at: NaiveDateTime,
     /// What was measured, as [`crate::project::Book::log_key`] or
@@ -34,15 +36,41 @@ pub struct History {
     snapshots: Vec<Snapshot>,
 }
 
+/// The second copies of the log at `path`, by name.
+fn copies_of(path: &Path) -> Vec<PathBuf> {
+    let name = |path: &Path| Some(path.file_stem()?.to_str()?.to_string());
+    let (Some(dir), Some(log)) = (path.parent(), name(path)) else {
+        return Vec::new();
+    };
+    let mut copies: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|other| other.extension() == path.extension())
+        .filter(|other| name(other).is_some_and(|name| could_be_copy(&name, &log)))
+        .collect();
+    copies.sort();
+    copies
+}
+
 impl History {
-    /// Loads the log; a missing file is an empty log, and unreadable lines are skipped.
+    /// Loads the log; a missing file is an empty log, and unreadable lines are skipped. When two
+    /// computers add to the log at once, cloud storage keeps one computer's lines in a second copy
+    /// beside it (see [`crate::copies`]). Those count too, each line once, as git's merge of the
+    /// two would have it; the copies are only read.
     pub fn load(path: &Path) -> Result<History> {
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(History::default()),
-            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-        };
-        let mut snapshots: Vec<Snapshot> = text.lines().filter_map(parse_line).collect();
+        let mut snapshots = Vec::new();
+        for path in [path.to_path_buf()].into_iter().chain(copies_of(path)) {
+            let text = match fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+            };
+            let known: HashSet<Snapshot> = snapshots.iter().cloned().collect();
+            let lines = text.lines().filter_map(parse_line);
+            snapshots.extend(lines.filter(|snapshot| !known.contains(snapshot)));
+        }
         snapshots.sort_by_key(|snapshot| snapshot.at);
         Ok(History { snapshots })
     }
@@ -251,6 +279,41 @@ mod tests {
         let reloaded = History::load(&path).unwrap();
         assert_eq!(reloaded.latest("alpha"), Some(1500));
         assert_eq!(reloaded.written_on(at(28, 0).date(), None), 500);
+    }
+
+    #[test]
+    fn counts_the_lines_cloud_storage_kept_apart() {
+        let dir = TempDir::new().unwrap();
+        let log = |name: &str, rows: &str| {
+            fs::write(dir.path().join(name), format!("{HEADER}\n{rows}")).unwrap();
+        };
+        let shared = "2026-10-28T09:00:00,alpha,1000\n";
+        log(
+            "history.csv",
+            &format!("{shared}2026-10-28T12:00:00,alpha,1200\n"),
+        );
+        log(
+            "history-LAPTOP.csv",
+            &format!("{shared}2026-10-28T10:00:00,beta,50\n"),
+        );
+        log(
+            "history (1).csv",
+            &format!("{shared}2026-10-28T21:00:00,alpha,1500\n"),
+        );
+        log("history-notes.csv", "2026-10-28T22:00:00,alpha,9000\n");
+        let path = dir.path().join("history.csv");
+        let mut history = History::load(&path).unwrap();
+        assert_eq!(history.snapshots.len(), 4, "{history:?}");
+        assert_eq!(history.latest("alpha"), Some(1500));
+        assert_eq!(history.latest("beta"), Some(50));
+        // Only the log itself is written to.
+        let before = fs::read_to_string(dir.path().join("history-LAPTOP.csv")).unwrap();
+        history
+            .record(&path, at(29, 9), &counts(&[("alpha", 1600), ("beta", 50)]))
+            .unwrap();
+        assert!(fs::read_to_string(&path).unwrap().ends_with("alpha,1600\n"));
+        let after = fs::read_to_string(dir.path().join("history-LAPTOP.csv")).unwrap();
+        assert_eq!(before, after);
     }
 
     #[test]

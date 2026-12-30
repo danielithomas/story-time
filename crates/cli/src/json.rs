@@ -598,6 +598,14 @@ pub struct Check {
     without_synopsis: Vec<String>,
     empty_scenes: Vec<String>,
     unreadable_frontmatter: Vec<Unreadable>,
+    copies: Vec<SecondCopy>,
+}
+
+/// A second copy of a note that cloud storage kept.
+#[derive(Serialize)]
+pub struct SecondCopy {
+    note: String,
+    copy: String,
 }
 
 pub fn check(vault: &Vault, project: &Project, report: Report) -> Check {
@@ -659,6 +667,14 @@ pub fn check(vault: &Vault, project: &Project, report: Report) -> Check {
             .map(|(path, error)| Unreadable {
                 path: relative(vault, &path),
                 error,
+            })
+            .collect(),
+        copies: report
+            .copies
+            .into_iter()
+            .map(|copy| SecondCopy {
+                note: relative(vault, &copy.note),
+                copy: relative(vault, &copy.path),
             })
             .collect(),
     }

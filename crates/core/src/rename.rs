@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::copies;
 use crate::home::Home;
 use crate::ideas;
 use crate::links::{self, LinkIndex, Moves};
@@ -111,6 +112,7 @@ pub fn rename(vault: &Vault, path: &Path, name: Option<&str>) -> Result<Renamed>
     }
     let note = Note::load(path)?;
     let home = renamable(vault, path)?;
+    copies::ensure_none(path)?;
     let old_name = note.title();
     let (name, slug) = new_name(name, &old_name)?;
     let (siblings, owner, what) = siblings(&home)?;
@@ -443,6 +445,7 @@ fn rename_folder(
     if to != from && to.exists() {
         bail!("{} already exists", vault.display(to));
     }
+    copies::ensure_none(from)?;
     let notes = markdown_files(from)?;
     let before = LinkIndex::build(vault)?;
 

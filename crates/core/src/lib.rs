@@ -16,6 +16,7 @@ pub mod compare;
 pub mod compile;
 pub mod config;
 pub mod contents;
+pub mod copies;
 pub mod delete;
 pub mod example;
 pub mod git;

@@ -106,6 +106,8 @@ export const app = $state({
 
 export interface Comparing {
   path: string;
+  /** The second copy it is compared with, if cloud storage kept one. */
+  copy: string | null;
   compared: Compared;
   /** What to keep at each difference in the body, in order. */
   picks: Pick[];
@@ -155,6 +157,7 @@ export async function init() {
   }, SNAPSHOT_EVERY);
   window.addEventListener("focus", () => {
     void reloadIfChangedElsewhere();
+    if (app.vault && !app.vault.needsUpgrade) void loadWaiting();
     // Back at this computer after a while: bring in what was written on another.
     const last = app.sync.at ? Date.parse(app.sync.at) : 0;
     if (app.vault?.syncAddress && Date.now() - last > SYNC_STALE) void syncNow();
@@ -254,14 +257,20 @@ async function broughtIn(changed: string[]) {
   await refreshToday().catch(() => {});
 }
 
+/** Looks for notes with two versions: after a sync, and for copies cloud storage made, on coming back to the window. */
 async function loadWaiting() {
   try {
-    app.sync.waiting = app.vault?.keepHistory ? await api.waitingNotes() : [];
-    if (app.compare && !app.sync.waiting.some((waiting) => waiting.path === app.compare?.path)) app.compare = null;
+    app.sync.waiting = await api.waitingNotes();
+    const compare = app.compare;
+    const still = (waiting: WaitingNote) => waiting.path === compare?.path && waiting.copy === compare.copy;
+    if (compare && !app.sync.waiting.some(still)) app.compare = null;
   } catch {
-    // Unknown until the next sync.
+    // Unknown until the next look.
   }
 }
+
+/** The open note's other version, if it has two. */
+export const otherVersion = () => app.sync.waiting.find((waiting) => waiting.path === app.doc?.path);
 
 /** Opens a note waiting for a choice of version, in its project. */
 export async function openWaiting(path: string) {
@@ -278,12 +287,14 @@ export async function openWaiting(path: string) {
 /** Settles the open note's two versions: the other computer's, or this one. */
 export async function decideVersion(useOther: boolean) {
   const doc = app.doc;
-  if (!doc || !(await settle())) return;
+  const other = otherVersion();
+  if (!doc || !other || !(await settle())) return;
   try {
-    await withSavesHeld(() => api.decideVersion(doc.path, useOther));
+    await withSavesHeld(() => api.decideVersion(doc.path, other.copy, useOther));
     if (useOther) setDoc(await api.readNote(doc.path));
     await loadWaiting();
-    toast(useOther ? "Now using the other computer's version." : "Kept this computer's version.");
+    if (other.copy) toast(`${useOther ? "Now using the copy" : "Kept this one"}. The other version is in the trash.`);
+    else toast(useOther ? "Now using the other computer's version." : "Kept this computer's version.");
     scheduleRefresh();
   } catch (error) {
     toastError(error);
@@ -293,11 +304,13 @@ export async function decideVersion(useOther: boolean) {
 /** Compares the open note's two versions, once it is saved. Everything starts as this computer's. */
 export async function compareVersions() {
   const doc = app.doc;
-  if (!doc || !(await settle())) return;
+  const other = otherVersion();
+  if (!doc || !other || !(await settle())) return;
   try {
-    const compared = await api.compareVersions(doc.path);
+    const compared = await api.compareVersions(doc.path, other.copy);
     const differences = compared.parts.filter((part) => part.kind === "different").length;
-    app.compare = { path: doc.path, compared, picks: Array(differences).fill("here"), takeOther: [], saving: false };
+    const picks = Array(differences).fill("here");
+    app.compare = { path: doc.path, copy: other.copy, compared, picks, takeOther: [], saving: false };
   } catch (error) {
     toastError(error);
   }
@@ -313,14 +326,19 @@ export async function saveCompared() {
   if (!compare || compare.saving || !(await settle())) return;
   compare.saving = true;
   try {
-    const { path, compared } = compare;
-    const takeOther = $state.snapshot(compare.takeOther);
+    const { path, copy, compared } = compare;
+    const properties = $state.snapshot(compare.takeOther);
     const picks = $state.snapshot(compare.picks);
-    await withSavesHeld(() => api.combineVersions(path, compared.hash, takeOther, picks));
+    const { hash: baseHash, otherHash } = compared;
+    await withSavesHeld(() => api.combineVersions({ path, copy, baseHash, otherHash, properties, picks }));
     app.compare = null;
     setDoc(await api.readNote(path));
     await loadWaiting();
-    toast("Saved. Your other computers will have this version once they sync.");
+    toast(
+      copy
+        ? "Saved. The versions you didn't keep whole are in the trash."
+        : "Saved. Your other computers will have this version once they sync.",
+    );
     scheduleRefresh();
   } catch (error) {
     compare.saving = false;
@@ -428,6 +446,7 @@ async function enterVault() {
   void backUp(true);
   app.sync = { state: "idle", at: null, error: "", waiting: [] };
   if (app.vault?.keepHistory) void syncNow();
+  void loadWaiting();
 }
 
 export function setTheme(theme: Theme) {

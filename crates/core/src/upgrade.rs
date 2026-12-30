@@ -27,7 +27,7 @@ use crate::project::{BIBLE_DIR, BOOKS_DIR, BOOKS_HEADING, NoteKind, RESERVED, SC
 use crate::scaffold::{self, add_line, write_new};
 use crate::templates::{self, render};
 use crate::text::{is_slug, name_from_file, slugify, strip_leading_number, unique_slug};
-use crate::vault::{Vault, files_under, is_hidden, is_note, markdown_files};
+use crate::vault::{Vault, every_note, files_under, is_hidden, is_note};
 use crate::words::WIKILINK;
 
 /// The folder in `.story-time/` holding backups.
@@ -726,7 +726,7 @@ fn rewrite_links(vault: &Vault, plan: &Plan) -> Result<()> {
     let ideas = vault.ideas_path();
     let templates = vault.templates_dir();
     let mut names: HashMap<PathBuf, String> = HashMap::new();
-    for path in markdown_files(&vault.root)? {
+    for path in every_note(&vault.root)? {
         if path == ideas || path.starts_with(&templates) {
             continue;
         }

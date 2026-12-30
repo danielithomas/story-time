@@ -12,6 +12,9 @@
 
   const met = $derived(!!app.today && app.today.goal > 0 && app.today.words >= app.today.goal);
 
+  /** Notes with two versions, however many copies each has. */
+  const waiting = $derived(new Set(app.sync.waiting.map((note) => note.path)).size);
+
   const syncLabel = $derived.by(() => {
     const sync = app.sync;
     if (sync.state === "syncing") return "Syncing…";
@@ -35,9 +38,9 @@
     <span>Esc to leave focus</span>
   {/if}
   <span class="spacer"></span>
-  {#if app.sync.waiting.length}
-    <button class="waiting" title="Changed here and on another computer: choose which version to keep" onclick={() => openWaiting(app.sync.waiting[0].path)}>
-      {app.sync.waiting.length === 1 ? "1 note has two versions" : `${app.sync.waiting.length} notes have two versions`}
+  {#if waiting}
+    <button class="waiting" title="Changed in two places at once: choose which version to keep" onclick={() => openWaiting(app.sync.waiting[0].path)}>
+      {waiting === 1 ? "1 note has two versions" : `${waiting} notes have two versions`}
     </button>
   {/if}
   {#if app.vault?.syncAddress && !app.focus}

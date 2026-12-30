@@ -1053,6 +1053,18 @@ pub fn check(vault: &Vault, cwd: &Path, project: Option<&str>, json: bool) -> Re
             "    A spelling that's meant stops being flagged once it's one of the note's aliases.\n"
         );
     }
+    if !report.copies.is_empty() {
+        println!("  Notes with two versions, because cloud storage kept a second copy:");
+        let mut table = Table::new(&[("Note", Align::Left), ("Second copy", Align::Left)]);
+        for copy in &report.copies {
+            table.row(vec![vault.display(&copy.note), vault.display(&copy.path)]);
+        }
+        table.print(4);
+        println!(
+            "    The copies aren't counted or compiled. Open the note in the Story Time app to \
+             compare the two\n    and choose, or put them together yourself and delete the copy.\n"
+        );
+    }
     for (heading, renames) in [
         ("Names that aren't kebab-case:", &report.misnamed),
         (
