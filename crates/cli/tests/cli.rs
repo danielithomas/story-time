@@ -989,3 +989,76 @@ fn serves_agents_over_mcp() {
         "only the captured note is new"
     );
 }
+
+#[test]
+fn a_word_document_becomes_a_book() {
+    let dir = vault();
+    let root = dir.path();
+    ok(root, &["init"]);
+    ok(root, &["new", "Sample Story"]);
+    for (scene, text) in [
+        ("Arrival", "It was *very* cold."),
+        ("Second", "Nothing moved."),
+    ] {
+        ok(root, &["add", "scene", scene]);
+        let slug = scene.to_lowercase();
+        let path = format!("sample-story-world/books/sample-story/scenes/{slug}.md");
+        let note = fs::read_to_string(root.join(&path)).unwrap();
+        fs::write(root.join(&path), format!("{note}\n{text}\n")).unwrap();
+    }
+    ok(root, &["compile", "--format", "docx", "-o", "draft.docx"]);
+    let before = ok(root, &["today"]);
+
+    // The title page says how long it is: "About 10 words".
+    let split = ok(root, &["import", "draft.docx", "--dry-run"]);
+    assert!(split.contains("Sample Story: 9 words"), "{split}");
+    assert!(
+        split.contains("heading-1  chapter      2  Chapter 1, Chapter 2"),
+        "{split}"
+    );
+    assert!(split.contains("Nothing was made"), "{split}");
+    assert!(!root.join("sample-story-world/books/draft").exists());
+
+    let made = ok(
+        root,
+        &[
+            "import",
+            "draft.docx",
+            "--title",
+            "Draft",
+            "--in",
+            "sample-story",
+            "--as",
+            "heading-1=scene",
+        ],
+    );
+    assert!(
+        made.contains("Made Draft in sample-story-world/books/draft/, with 3 scenes and 9 words"),
+        "{made}"
+    );
+    let book = fs::read_to_string(root.join("sample-story-world/books/draft/draft.md")).unwrap();
+    assert!(
+        book.contains("- Chapter\n  - [[chapter-1|Chapter 1]]\n  - [[chapter-2|Chapter 2]]"),
+        "{book}"
+    );
+    let scene = root.join("sample-story-world/books/draft/scenes/chapter-1.md");
+    assert!(
+        fs::read_to_string(scene)
+            .unwrap()
+            .ends_with("\nIt was *very* cold.\n")
+    );
+    assert_eq!(
+        ok(root, &["today"]),
+        before,
+        "words brought in weren't written today"
+    );
+
+    let wrong = run(root, &["import", "draft.docx", "--as", "heading-1=title"]);
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("isn't a change it can make"));
+    let wrong = run(root, &["import", "scratchpad/ideas.md"]);
+    let error = String::from_utf8_lossy(&wrong.stderr).into_owned();
+    assert!(
+        error.contains("ideas.md isn't a Word document (.docx)"),
+        "{error}"
+    );
+}

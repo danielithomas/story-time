@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     app,
+    chooseWord,
     compile,
     openNewBook,
     openNewProject,
@@ -19,9 +20,10 @@
     void compile(format);
   }
 
-  function startNew(what: "book" | "project") {
+  function startNew(what: "book" | "project" | "word") {
     if (newMenu) newMenu.open = false;
-    if (what === "book") openNewBook();
+    if (what === "word") void chooseWord();
+    else if (what === "book") openNewBook();
     else openNewProject();
   }
 </script>
@@ -59,6 +61,10 @@
         <button onclick={() => startNew("project")}>
           <strong>Project</strong>
           <span>A new world, with its first book</span>
+        </button>
+        <button onclick={() => startNew("word")}>
+          <strong>From a Word document…</strong>
+          <span>A book from writing you already have</span>
         </button>
       </div>
     </details>

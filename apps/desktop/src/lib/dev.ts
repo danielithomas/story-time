@@ -5,6 +5,7 @@
 //   VITE_SNAPSHOT_DIR=/tmp/shots npm run tauri dev  save a PNG of every screen, typing a test
 //                                                   sentence into the open note along the way, and
 //                                                   moving a scene on the Board and back
+//   VITE_SNAPSHOT_WORD=/tmp/draft.docx              with it, bring in this Word document on the way
 //   VITE_THEME=light npm run tauri dev              use the light palette whatever the system says
 
 import { invoke } from "@tauri-apps/api/core";
@@ -19,6 +20,7 @@ import {
   openNote,
   openInProject,
   openSearch,
+  openWord,
   toggleFocus,
   VIEWS,
   type View,
@@ -190,6 +192,9 @@ async function snapshotTour(dir: string) {
     ["search-found", () => document.querySelector<HTMLElement>("[aria-label='Search'] .line")?.click()],
     ["export", () => document.querySelector(".top .right details")?.setAttribute("open", "")],
     ["exported", () => document.querySelector<HTMLElement>(".top .right .menu-items button")?.click()],
+    // Bringing in a Word document, given one: how it splits, then the book made from it.
+    ["import", () => import.meta.env.VITE_SNAPSHOT_WORD && openWord(import.meta.env.VITE_SNAPSHOT_WORD)],
+    ["imported", () => document.querySelector<HTMLElement>("[aria-labelledby='import-title'] .primary")?.click()],
     ["settings", () => (app.view = "settings")],
     [
       "missing",

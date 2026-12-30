@@ -18,6 +18,8 @@ import type {
   Earlier,
   FolderInfo,
   Idea,
+  ImportChoices,
+  ImportPlan,
   MissingNote,
   NoteDoc,
   NoteLinks,
@@ -113,6 +115,19 @@ export const api = {
   }) => invoke<CreatedBook>("create_project", args),
   createBook: (args: { slug: string; title: string; form: string; target: number | null; structure: string }) =>
     invoke<CreatedBook>("create_book", args),
+  /** Works out how a Word document would split, without making anything. */
+  readWord: (path: string, choices: ImportChoices) => invoke<ImportPlan>("read_word", { path, choices }),
+  /** Makes a book from it: in the project `slug`, or in a new one for `world`. */
+  importWord: (args: {
+    path: string;
+    hash: string;
+    choices: ImportChoices;
+    title: string;
+    slug: string | null;
+    world: string | null;
+    form: string;
+    target: number | null;
+  }) => invoke<CreatedBook>("import_word", args),
   addNote: (slug: string, kind: BibleKind, name: string) => invoke<AddedNote>("add_note", { slug, kind, name }),
   addScene: (slug: string, book: string | null, name: string, place: ScenePlace) =>
     invoke<AddedNote>("add_scene", {

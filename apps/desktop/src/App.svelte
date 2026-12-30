@@ -5,6 +5,7 @@
   import Check from "./components/Check.svelte";
   import Editor from "./components/Editor.svelte";
   import Ideas from "./components/Ideas.svelte";
+  import ImportWord from "./components/ImportWord.svelte";
   import Inspector from "./components/Inspector.svelte";
   import NewProject from "./components/NewProject.svelte";
   import Progress from "./components/Progress.svelte";
@@ -15,7 +16,7 @@
   import Timeline from "./components/Timeline.svelte";
   import TopBar from "./components/TopBar.svelte";
   import Welcome from "./components/Welcome.svelte";
-  import { app, init, openNewProject } from "./lib/store.svelte";
+  import { app, chooseWord, init, openNewProject } from "./lib/store.svelte";
 
   onMount(() => void init());
 
@@ -42,9 +43,10 @@
       {:else if !app.slug}
         <div class="start">
           <h1>An empty bookshelf</h1>
-          <p class="muted">Start a book and begin on its first scene, or jot down an idea to come back to.</p>
+          <p class="muted">Start a book and begin on its first scene, bring in one you've begun in Word, or jot down an idea to come back to.</p>
           <div class="actions">
             <button class="btn primary" onclick={() => openNewProject()}>Start your first book</button>
+            <button class="btn" onclick={() => chooseWord()}>Bring in a Word document…</button>
             <button class="btn" onclick={() => (app.view = "ideas")}>Jot down an idea</button>
           </div>
         </div>
@@ -69,6 +71,9 @@
   </div>
   {#if app.newProject}
     <NewProject />
+  {/if}
+  {#if app.importing}
+    <ImportWord />
   {/if}
   {#if app.search.open}
     <Search />

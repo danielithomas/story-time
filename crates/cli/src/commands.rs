@@ -15,10 +15,12 @@ use story_time_core::git;
 use story_time_core::history::History;
 use story_time_core::ideas;
 use story_time_core::ignored::IGNORED_FILE;
+use story_time_core::import::{self, Choices, Kind, NewImport, Plan, Role};
 use story_time_core::rename;
 use story_time_core::scaffold::{self, NewBook, NewProject, NewResearch, Step};
 use story_time_core::scratchpad::{self, Scratchpad};
 use story_time_core::search;
+use story_time_core::structures::Structure;
 use story_time_core::sync;
 use story_time_core::timeline;
 use story_time_core::upgrade;
@@ -171,6 +173,133 @@ fn print_book(book: &Book, spec: &NewBook) {
         thousands(target as i64)
     );
     println!("    scenes/");
+}
+
+/// The book to make from a Word document, where the writer has said.
+pub struct Wanted<'a> {
+    pub title: Option<&'a str>,
+    pub world: Option<&'a str>,
+    pub project: Option<&'a str>,
+    pub form: Option<Form>,
+    pub target: Option<u64>,
+    pub structure: &'static Structure,
+}
+
+/// Reads `--as heading-1=part` and the like.
+pub fn import_choices(roles: &[String], no_title_page: bool) -> Result<Choices> {
+    let mut choices = Choices {
+        no_title_page,
+        ..Choices::default()
+    };
+    for given in roles {
+        let change = given.split_once('=').and_then(|(kind, role)| {
+            let kind = Kind::from_key(kind.trim())?;
+            let role = Role::from_key(role.trim())?;
+            kind.roles().contains(&role).then_some((kind, role))
+        });
+        let (kind, role) = change.with_context(|| {
+            format!(
+                "--as {given} isn't a change it can make. Give a kind of line that --dry-run \
+                 lists and what it should be, as in heading-1=part"
+            )
+        })?;
+        choices.kinds.insert(kind, role);
+    }
+    Ok(choices)
+}
+
+pub fn import(
+    vault: &Vault,
+    cwd: &Path,
+    file: &Path,
+    choices: &Choices,
+    wanted: &Wanted,
+    dry_run: bool,
+    now: NaiveDateTime,
+) -> Result<()> {
+    let plan = Plan::of(&cwd.join(file), choices)?;
+    let title = wanted.title.unwrap_or(&plan.title);
+    if dry_run {
+        print_split(&plan, title);
+        println!("\nNothing was made. Run it again without --dry-run to make the book.");
+        return Ok(());
+    }
+    let project = wanted
+        .project
+        .map(|name| vault.find_project(Some(name), cwd));
+    let project = project.transpose()?;
+    let new = NewImport {
+        title,
+        project: project.as_ref(),
+        world: wanted.world,
+        form: wanted.form.unwrap_or(plan.form()),
+        target: wanted.target,
+        structure: wanted.structure,
+    };
+    let made = import::import(vault, &cwd.join(file), &plan.hash, choices, &new, now)?;
+    println!(
+        "Made {title} in {}/, with {} and {} words. They don't count as written today.",
+        vault.display(&made.book.dir),
+        plural(made.scenes as u64, "scene", "scenes"),
+        thousands(made.words as i64)
+    );
+    print_left(&plan);
+    println!(
+        "\nNext: story-time outline {} -b {}",
+        made.project.slug, made.book.slug
+    );
+    Ok(())
+}
+
+/// How a document would split, and what each kind of line in it does.
+fn print_split(plan: &Plan, title: &str) {
+    println!("{title}: {} words", thousands(plan.words as i64));
+    if let Some(page) = &plan.title_page {
+        println!("\n  {} (left out of the contents)", page.name);
+    }
+    for part in &plan.parts {
+        println!();
+        if let Some(title) = &part.title {
+            println!("  {title}");
+        }
+        for chapter in &part.chapters {
+            let number = chapter.number.unwrap_or_default();
+            let numbered = format!("Chapter {number}");
+            println!("    {}", chapter.title.as_ref().unwrap_or(&numbered));
+            for scene in &chapter.scenes {
+                println!("      {} ({})", scene.name, thousands(scene.words as i64));
+            }
+        }
+    }
+    if !plan.kinds.is_empty() {
+        println!("\nDivided by (change one with --as KIND=ROLE):");
+        let mut table = Table::new(&[
+            ("Kind", Align::Left),
+            ("Role", Align::Left),
+            ("Lines", Align::Right),
+            ("Such as", Align::Left),
+        ]);
+        for divider in &plan.kinds {
+            table.row(vec![
+                divider.kind.key(),
+                divider.role.key().to_string(),
+                divider.count.to_string(),
+                divider.examples.join(", "),
+            ]);
+        }
+        table.print(2);
+    }
+    print_left(plan);
+}
+
+fn print_left(plan: &Plan) {
+    let notes = plan.notes();
+    if !notes.is_empty() {
+        println!();
+    }
+    for line in notes.iter().flat_map(|note| wrap(note, 80)) {
+        println!("{line}");
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
