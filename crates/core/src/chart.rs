@@ -254,38 +254,64 @@ enum Turn {
     Death,
 }
 
-/// The characters born on the timeline, from the timeline note's events.
-fn lives(timeline: &Timeline, characters: Vec<Note>) -> Vec<Life> {
-    let mut born: Vec<Option<usize>> = vec![None; characters.len()];
-    let mut died = born.clone();
+/// When a character's life starts and ends, as indexes into `Timeline::placed`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Turns {
+    pub born: Option<usize>,
+    pub died: Option<usize>,
+}
+
+/// Each character's birth and death, from the first of the timeline note's events to give them. A
+/// death placed before the birth is left out.
+pub(crate) fn turning_points(timeline: &Timeline, characters: &[Note]) -> Vec<Turns> {
+    let mut turns = vec![Turns::default(); characters.len()];
     for (i, placed) in timeline.placed.iter().enumerate() {
         let What::Event { text } = &placed.entry.what else {
             continue;
         };
-        if let Some((who, turn)) = turning_point(text, &characters) {
-            let turns = match turn {
-                Turn::Birth => &mut born,
-                Turn::Death => &mut died,
-            };
+        if let Some((who, turn)) = turning_point(text, characters) {
             for character in who {
-                turns[character].get_or_insert(i);
+                match turn {
+                    Turn::Birth => turns[character].born.get_or_insert(i),
+                    Turn::Death => turns[character].died.get_or_insert(i),
+                };
             }
         }
     }
+    for turns in &mut turns {
+        turns.died = turns
+            .died
+            .filter(|&died| turns.born.is_none_or(|born| died >= born));
+    }
+    turns
+}
+
+/// The characters born on the timeline.
+fn lives(timeline: &Timeline, characters: Vec<Note>) -> Vec<Life> {
+    let turns = turning_points(timeline, &characters);
     let mut lives: Vec<Life> = characters
         .into_iter()
-        .enumerate()
-        .filter_map(|(c, character)| {
-            let born = born[c]?;
+        .zip(turns)
+        .filter_map(|(character, turns)| {
+            let born = turns.born?;
             Some(Life {
                 character,
                 born,
-                died: died[c].filter(|&died| died >= born),
+                died: turns.died,
             })
         })
         .collect();
     lives.sort_by_key(|life| life.born);
     lives
+}
+
+/// The characters whose point of view a scene's `pov` names, by a link or a name: "[[mara|Mara]]",
+/// "Mara and Theo", "Mara, as a child". "Mara's sister" is someone else.
+pub(crate) fn whose(pov: &str, characters: &[Note]) -> Vec<usize> {
+    match people(pov.trim(), characters) {
+        Some((who, rest)) if !rest.starts_with(['\'', '’', '-']) => who,
+        _ => Vec::new(),
+    }
 }
 
 /// Whose birth or death an event is, if it opens by saying so: "Mara is born", "Mara and Theo

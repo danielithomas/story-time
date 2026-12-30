@@ -8,7 +8,7 @@
 use anyhow::Result;
 use chrono::NaiveDate;
 use serde::Serialize;
-use story_time_core::check::Report;
+use story_time_core::check::{Report, SceneRef};
 use story_time_core::contents::Contents;
 use story_time_core::history::History;
 use story_time_core::ideas::IdeaEntry;
@@ -597,8 +597,38 @@ pub struct Check {
     without_status: Vec<String>,
     without_synopsis: Vec<String>,
     empty_scenes: Vec<String>,
+    conflicts: Vec<TimeConflict>,
     unreadable_frontmatter: Vec<Unreadable>,
     copies: Vec<SecondCopy>,
+    ignored: Vec<Ignored>,
+}
+
+/// Times that seem to disagree: `two-places`, `before-birth` or `after-death`.
+#[derive(Serialize)]
+pub struct TimeConflict {
+    kind: &'static str,
+    character: String,
+    /// The character's note.
+    note: String,
+    scenes: Vec<ConflictScene>,
+    /// When the character is born or dies, for `before-birth` and `after-death`.
+    turn: Option<String>,
+    text: String,
+}
+
+#[derive(Serialize)]
+pub struct ConflictScene {
+    path: String,
+    title: String,
+    at: String,
+    location: Option<String>,
+}
+
+/// Something the writer has said to ignore, which the other lists leave out.
+#[derive(Serialize)]
+pub struct Ignored {
+    kind: &'static str,
+    text: String,
 }
 
 /// A second copy of a note that cloud storage kept.
@@ -628,6 +658,7 @@ pub fn check(vault: &Vault, project: &Project, report: Report) -> Check {
             })
             .collect()
     };
+    let names = |scenes: Vec<SceneRef>| scenes.into_iter().map(|scene| scene.name).collect();
     Check {
         project: project_ref(project),
         clean,
@@ -635,7 +666,7 @@ pub fn check(vault: &Vault, project: &Project, report: Report) -> Check {
         ambiguous_links: linked(report.ambiguous_links),
         alias_links: linked(report.alias_links),
         broken_entries: linked(report.broken_entries),
-        repeated: report.repeated,
+        repeated: names(report.repeated),
         not_on_page: report
             .not_on_page
             .into_iter()
@@ -658,9 +689,38 @@ pub fn check(vault: &Vault, project: &Project, report: Report) -> Check {
             .collect(),
         misnamed: renames(report.misnamed),
         drifted: renames(report.drifted),
-        without_status: report.without_status,
-        without_synopsis: report.without_synopsis,
-        empty_scenes: report.empty_scenes,
+        without_status: names(report.without_status),
+        without_synopsis: names(report.without_synopsis),
+        empty_scenes: names(report.empty_scenes),
+        conflicts: report
+            .conflicts
+            .into_iter()
+            .map(|conflict| TimeConflict {
+                kind: conflict.kind.key(),
+                text: conflict.describe(),
+                note: relative(vault, &conflict.character.path),
+                character: conflict.character.title,
+                scenes: conflict
+                    .scenes
+                    .into_iter()
+                    .map(|scene| ConflictScene {
+                        path: relative(vault, &scene.path),
+                        title: scene.title,
+                        at: scene.at,
+                        location: scene.location,
+                    })
+                    .collect(),
+                turn: conflict.turn,
+            })
+            .collect(),
+        ignored: report
+            .ignored
+            .into_iter()
+            .map(|ignored| Ignored {
+                kind: ignored.suggestion.kind.key(),
+                text: ignored.what,
+            })
+            .collect(),
         unreadable_frontmatter: report
             .unreadable_frontmatter
             .into_iter()

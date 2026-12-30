@@ -53,7 +53,7 @@ Every command here only reads, apart from recording word counts in the writing l
 | `story-time timeline [PROJECT] [-b BOOK] --json` | Scenes and timeline-note events in the order they happen: each scene's `when` as written and as read (`at`), where it's told (`told`, `chapter`), whether the telling goes back in time there (`back`), and what can't be placed yet, with its `reason`. |
 | `story-time stats [PROJECT] --json` | Words, targets and progress for every book, or one project in detail. |
 | `story-time today --json` | Words written today, the daily goal and the streak. |
-| `story-time check [PROJECT] --json` | World-bible gaps: missing notes, names never on the page, near-miss spellings, loose ends. |
+| `story-time check [PROJECT] --json` | World-bible gaps: missing notes, names never on the page, near-miss spellings, times that seem to disagree, loose ends. They are suggestions, not errors. `ignored` lists what the writer has chosen to ignore: don't raise those. |
 | `story-time ideas --json` | The ideas file's ideas, with the project each became. |
 
 Without `PROJECT`, `outline`, `timeline` and `check` use the only project, and `notes` and `search` cover the whole bookshelf. A project can be named by its title, its folder or part of either.

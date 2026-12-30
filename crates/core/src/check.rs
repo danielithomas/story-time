@@ -1,6 +1,10 @@
 //! World-bible checks: gaps between what a project's scenes mention and what its notes document,
-//! contents that don't match the scenes, links Obsidian can't follow, and file names that break
-//! the naming rules. Scratchpads are left alone, apart from their file names.
+//! contents that don't match the scenes, times that disagree (`continuity.rs`), links Obsidian
+//! can't follow, and file names that break the naming rules. Scratchpads are left alone, apart from
+//! their file names.
+//!
+//! All of it is suggestions: nothing here stops a writer doing anything, and what they choose to
+//! ignore (`ignored.rs`) is kept apart from the rest.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
@@ -9,13 +13,17 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::config::META_DIR;
+use crate::continuity::{self, Conflict};
 use crate::copies::{self, Copy};
+use crate::ignored::{IGNORED_FILE, Ignored, Kind, Suggestion};
 use crate::links::{LinkIndex, Resolution, links};
 use crate::note::{Note, PropertyValue, section};
-use crate::project::{BOOKS_HEADING, NoteKind, Project};
+use crate::project::{BOOKS_HEADING, NoteKind, Project, Scene};
 use crate::scratchpad;
 use crate::spelling::{self, BibleName, NearMiss};
 use crate::text::{contains_word, is_slug, slug_matches, slugify};
+use crate::timeline;
 use crate::vault::Vault;
 use crate::words::prose;
 
@@ -24,6 +32,33 @@ pub const BIBLE: [NoteKind; 3] = [NoteKind::Character, NoteKind::Location, NoteK
 
 /// Link targets, and the notes (by file name) that link to them.
 pub type LinkSources = BTreeMap<String, BTreeSet<String>>;
+
+/// A scene to look at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneRef {
+    pub path: PathBuf,
+    /// Its file name, and its own name.
+    pub name: String,
+    pub title: String,
+}
+
+impl SceneRef {
+    fn new(scene: &Scene) -> SceneRef {
+        SceneRef {
+            path: scene.note.path.clone(),
+            name: scene.note.name.clone(),
+            title: scene.title(),
+        }
+    }
+}
+
+/// Something found that the writer has said to ignore.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredHere {
+    pub suggestion: Suggestion,
+    /// What it's about, to show the writer: a link, a note's name, or a sentence.
+    pub what: String,
+}
 
 #[derive(Debug, Default)]
 pub struct Report {
@@ -39,7 +74,7 @@ pub struct Report {
     /// scenes.
     pub broken_entries: LinkSources,
     /// Scenes listed more than once in their book's contents.
-    pub repeated: Vec<String>,
+    pub repeated: Vec<SceneRef>,
     /// Bible notes whose name, title and aliases appear in no scene. Only checked once the scenes
     /// have words in them.
     pub not_on_page: Vec<(NoteKind, String)>,
@@ -50,16 +85,23 @@ pub struct Report {
     /// Notes whose file name no longer matches the name in their properties, with the file name
     /// (including `.md`) each should have.
     pub drifted: Vec<(PathBuf, String)>,
-    pub without_status: Vec<String>,
-    pub without_synopsis: Vec<String>,
-    pub empty_scenes: Vec<String>,
+    pub without_status: Vec<SceneRef>,
+    pub without_synopsis: Vec<SceneRef>,
+    pub empty_scenes: Vec<SceneRef>,
+    /// Scenes whose times disagree with each other, or with a character's birth or death.
+    pub conflicts: Vec<Conflict>,
+    /// Files with a mistake in them: notes whose properties can't be read, and the list of what
+    /// the writer ignores.
     pub unreadable_frontmatter: Vec<(PathBuf, String)>,
     /// Second copies of the project's notes that cloud storage made, waiting for the writer to
     /// choose between the versions. Nothing else here looks at them.
     pub copies: Vec<Copy>,
+    /// What would be in the lists above, had the writer not said to ignore it.
+    pub ignored: Vec<IgnoredHere>,
 }
 
 impl Report {
+    /// Whether there's nothing to report. What the writer ignores doesn't count.
     pub fn is_clean(&self) -> bool {
         self.undocumented.is_empty()
             && self.ambiguous_links.is_empty()
@@ -73,8 +115,64 @@ impl Report {
             && self.without_status.is_empty()
             && self.without_synopsis.is_empty()
             && self.empty_scenes.is_empty()
+            && self.conflicts.is_empty()
             && self.unreadable_frontmatter.is_empty()
             && self.copies.is_empty()
+    }
+
+    /// Moves what the writer ignores from the lists to `ignored`. Files that can't be read and
+    /// second copies stay: they're waiting for the writer, not suggestions.
+    fn leave_out(&mut self, vault: &Vault, world: &str, list: &Ignored) {
+        let mut ignored = Vec::new();
+        let mut keep = |suggestion: Suggestion, what: String| {
+            let keep = !list.has(world, &suggestion);
+            if !keep {
+                ignored.push(IgnoredHere { suggestion, what });
+            }
+            keep
+        };
+        self.conflicts
+            .retain(|conflict| keep(conflict.suggestion(vault), conflict.describe()));
+        for (kind, links) in [
+            (Kind::NoNote, &mut self.undocumented),
+            (Kind::AmbiguousLink, &mut self.ambiguous_links),
+            (Kind::AliasLink, &mut self.alias_links),
+            (Kind::BrokenEntry, &mut self.broken_entries),
+        ] {
+            links.retain(|target, _| keep(Suggestion::new(kind, [target]), target.clone()));
+        }
+        self.not_on_page
+            .retain(|(_, name)| keep(Suggestion::new(Kind::NotOnPage, [name]), name.clone()));
+        self.near_misses.retain(|miss| {
+            let what = format!("{}, close to {}", miss.word, miss.term);
+            keep(miss.suggestion(), what)
+        });
+        for (kind, scenes) in [
+            (Kind::Repeated, &mut self.repeated),
+            (Kind::NoStatus, &mut self.without_status),
+            (Kind::NoSynopsis, &mut self.without_synopsis),
+            (Kind::Empty, &mut self.empty_scenes),
+        ] {
+            scenes.retain(|scene| {
+                let suggestion = Suggestion::notes(vault, kind, [scene.path.as_path()]);
+                keep(suggestion, scene.title.clone())
+            });
+        }
+        for (kind, files) in [
+            (Kind::FileName, &mut self.misnamed),
+            (Kind::Drifted, &mut self.drifted),
+        ] {
+            files.retain(|(path, _)| keep(file_name(vault, kind, path), vault.display(path)));
+        }
+        self.ignored = ignored;
+    }
+}
+
+/// The suggestion to rename the file or folder at `path`: a [`Kind::FileName`] or [`Kind::Drifted`].
+pub fn file_name(vault: &Vault, kind: Kind, path: &Path) -> Suggestion {
+    match kind {
+        Kind::Drifted => Suggestion::notes(vault, kind, [path]),
+        _ => Suggestion::new(kind, path.file_name().map(|name| name.to_string_lossy())),
     }
 }
 
@@ -101,7 +199,12 @@ pub fn check(vault: &Vault, project: &Project) -> Result<Report> {
         for target in &contents.missing {
             broken.insert((book.note.path.clone(), target.clone()));
         }
-        report.repeated.extend(contents.repeated.iter().cloned());
+        report
+            .repeated
+            .extend(contents.repeated.iter().filter_map(|name| {
+                let scene = contents.scenes().find(|scene| scene.note.name == *name)?;
+                Some(SceneRef::new(scene))
+            }));
         scenes.extend(contents.scenes().cloned());
         planning.push(book.note.clone());
         let flow = book.flow_path();
@@ -240,17 +343,36 @@ pub fn check(vault: &Vault, project: &Project) -> Result<Report> {
     }
 
     for scene in &scenes {
-        let name = &scene.note.name;
         if scene.status().is_none() {
-            report.without_status.push(name.clone());
+            report.without_status.push(SceneRef::new(scene));
         }
         if scene.synopsis().is_none() {
-            report.without_synopsis.push(name.clone());
+            report.without_synopsis.push(SceneRef::new(scene));
         }
         if scene.words == 0 {
-            report.empty_scenes.push(name.clone());
+            report.empty_scenes.push(SceneRef::new(scene));
         }
     }
+
+    let of_kind = |wanted: NoteKind| -> Vec<Note> {
+        let notes = bible.iter().filter(|(kind, _)| *kind == wanted);
+        notes.map(|(_, note)| note.clone()).collect()
+    };
+    report.conflicts = continuity::conflicts(
+        &timeline::timeline(project)?,
+        &scenes,
+        &of_kind(NoteKind::Character),
+        &of_kind(NoteKind::Location),
+        &index,
+    );
+
+    let ignored = Ignored::load(vault).unwrap_or_else(|error| {
+        let path = vault.root.join(META_DIR).join(IGNORED_FILE);
+        let why = error.root_cause().to_string();
+        report.unreadable_frontmatter.push((path, why));
+        Ignored::default()
+    });
+    report.leave_out(vault, &project.slug, &ignored);
     Ok(report)
 }
 
@@ -350,11 +472,12 @@ fn drifted(note: &Note, project: &Project) -> Option<String> {
 mod tests {
     use super::*;
     use crate::contents::Place;
+    use crate::ignored::ignore;
     use crate::note::set_section;
     use crate::project::{Book, Form};
     use crate::scaffold::{
-        NewBook, NewProject, NewResearch, add_note, add_research, add_scene, add_scrap,
-        create_project,
+        NewBook, NewProject, NewResearch, add_book, add_note, add_research, add_scene, add_scrap,
+        create_project, init_vault,
     };
     use crate::structures::FREEFORM;
     use chrono::NaiveDate;
@@ -383,6 +506,10 @@ mod tests {
         add_scene(vault, project, &book, name, Place::End, today())
             .unwrap()
             .path
+    }
+
+    fn names(scenes: &[SceneRef]) -> Vec<&str> {
+        scenes.iter().map(|scene| scene.name.as_str()).collect()
     }
 
     #[test]
@@ -422,9 +549,9 @@ mod tests {
             report.not_on_page,
             [(NoteKind::Character, "old-tom".to_string())]
         );
-        assert_eq!(report.without_synopsis, ["empty"]);
+        assert_eq!(names(&report.without_synopsis), ["empty"]);
         assert!(report.without_status.is_empty());
-        assert_eq!(report.empty_scenes, ["empty"]);
+        assert_eq!(names(&report.empty_scenes), ["empty"]);
         assert!(report.misnamed.is_empty() && report.drifted.is_empty());
         assert!(report.broken_entries.is_empty() && report.repeated.is_empty());
         assert!(!report.is_clean());
@@ -548,7 +675,7 @@ mod tests {
             report.broken_entries["sequel"].iter().next().unwrap(),
             "sample-story-world"
         );
-        assert_eq!(report.repeated, ["arrival"]);
+        assert_eq!(names(&report.repeated), ["arrival"]);
         assert!(
             report.undocumented.is_empty(),
             "reported once, as entries: {:?}",
@@ -598,5 +725,109 @@ mod tests {
             ]
         );
         assert_eq!(report.drifted, [(ada, "ada-mensah.md".to_string())]);
+    }
+
+    #[test]
+    fn every_suggestion_can_be_ignored() {
+        let dir = TempDir::new().unwrap();
+        init_vault(dir.path(), false).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let (project, book) = create_project(&vault, &spec("Sample Story"), today()).unwrap();
+        for name in ["Mara Okafor", "Old Tom"] {
+            add_note(&vault, &project, NoteKind::Character, name, today()).unwrap();
+        }
+        let signal = scene(&vault, &project, &book, "Signal");
+        fs::write(&signal, "Marra met [[Mara Okafor]] and [[nobody]].\n").unwrap();
+        scene(&vault, &project, &book, "Empty");
+        let characters = project.folder(NoteKind::Character);
+        fs::write(characters.join("Bad Name.md"), "").unwrap();
+        fs::rename(characters.join("old-tom.md"), characters.join("tom.md")).unwrap();
+        let text = fs::read_to_string(&book.note.path).unwrap();
+        let listed = ["signal", "empty", "signal", "gone"].map(|name| format!("- [[{name}]]"));
+        fs::write(&book.note.path, set_section(&text, "Contents", &listed)).unwrap();
+
+        let found = check(&vault, &project).unwrap();
+        for count in [
+            found.undocumented.len(),
+            found.alias_links.len(),
+            found.broken_entries.len(),
+            found.repeated.len(),
+            found.not_on_page.len(),
+            found.near_misses.len(),
+            found.misnamed.len(),
+            found.drifted.len(),
+            found.without_status.len(),
+            found.without_synopsis.len(),
+            found.empty_scenes.len(),
+        ] {
+            assert!(count > 0, "{found:?}");
+        }
+        assert!(found.ignored.is_empty());
+
+        let everything: Vec<Suggestion> = [
+            Suggestion::new(Kind::NoNote, ["nobody"]),
+            Suggestion::new(Kind::AliasLink, ["Mara Okafor"]),
+            Suggestion::new(Kind::BrokenEntry, ["gone"]),
+            Suggestion::new(Kind::Repeated, ["sample-story/signal"]),
+            Suggestion::new(Kind::NoStatus, ["sample-story/signal"]),
+        ]
+        .into_iter()
+        .chain(
+            [Kind::NoSynopsis, Kind::Empty]
+                .into_iter()
+                .flat_map(|kind| ["signal", "empty"].map(|s| (kind, format!("sample-story/{s}"))))
+                .map(|(kind, scene)| Suggestion::new(kind, [scene])),
+        )
+        .chain(found.near_misses.iter().map(NearMiss::suggestion))
+        .chain(
+            found
+                .not_on_page
+                .iter()
+                .map(|(_, name)| Suggestion::new(Kind::NotOnPage, [name])),
+        )
+        .chain(
+            found
+                .misnamed
+                .iter()
+                .map(|(path, _)| file_name(&vault, Kind::FileName, path)),
+        )
+        .chain(
+            found
+                .drifted
+                .iter()
+                .map(|(path, _)| file_name(&vault, Kind::Drifted, path)),
+        )
+        .collect();
+        ignore(&vault, &project.slug, &everything, true).unwrap();
+        let report = check(&vault, &project).unwrap();
+        assert!(report.is_clean(), "{report:?}");
+        assert!(report.ignored.len() >= 12, "{:?}", report.ignored);
+
+        // A list with a mistake in it hides nothing, and says so.
+        let list = dir.path().join(META_DIR).join(IGNORED_FILE);
+        fs::write(&list, "[sample-story-world\n").unwrap();
+        let report = check(&vault, &project).unwrap();
+        assert!(report.ignored.is_empty() && !report.undocumented.is_empty());
+        assert_eq!(report.unreadable_frontmatter[0].0, list);
+    }
+
+    #[test]
+    fn ignoring_a_scene_leaves_its_namesake_in_another_book() {
+        let dir = TempDir::new().unwrap();
+        init_vault(dir.path(), false).unwrap();
+        let vault = Vault::open(dir.path()).unwrap();
+        let (project, book) = create_project(&vault, &spec("Sample Story"), today()).unwrap();
+        let sequel = add_book(&vault, &project, &spec("The Sequel").book, today()).unwrap();
+        scene(&vault, &project, &book, "Arrival");
+        scene(&vault, &project, &sequel, "Arrival");
+        let empty = |report: &Report| -> Vec<PathBuf> {
+            let scenes = report.empty_scenes.iter();
+            scenes.map(|scene| scene.path.clone()).collect()
+        };
+        let both = empty(&check(&vault, &project).unwrap());
+        assert_eq!(both.len(), 2);
+        let first = Suggestion::notes(&vault, Kind::Empty, [both[0].as_path()]);
+        ignore(&vault, &project.slug, &[first], true).unwrap();
+        assert_eq!(empty(&check(&vault, &project).unwrap()), both[1..]);
     }
 }

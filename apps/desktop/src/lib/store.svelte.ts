@@ -26,10 +26,11 @@ import type {
   ProjectTree,
   PropertyValue,
   RelocatedNote,
-  SceneRef,
   ScenePlace,
+  SceneRef,
   SceneSpot,
   SettingsInfo,
+  Suggestion,
   TodayInfo,
   VaultInfo,
   WaitingNote,
@@ -823,6 +824,18 @@ export async function addOtherName(path: string, name: string) {
     toast(`Added ${name} to ${doc.title}'s other names.`);
   } catch (error) {
     toastError(error);
+  }
+}
+
+/** Ignores suggestions Check made about a world, or with `ignore` false, lets it make them again. */
+export async function ignoreSuggestions(slug: string, suggestions: Suggestion[], ignore: boolean): Promise<boolean> {
+  try {
+    await withSavesHeld(() => api.ignoreSuggestions(slug, suggestions, ignore));
+    scheduleHistory();
+    return true;
+  } catch (error) {
+    toastError(error);
+    return false;
   }
 }
 

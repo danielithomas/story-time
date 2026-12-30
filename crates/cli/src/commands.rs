@@ -8,12 +8,13 @@ use chrono::{Datelike, Days, NaiveDateTime};
 use story_time_core::backup;
 use story_time_core::check::{self, BIBLE};
 use story_time_core::compile::{self, Format};
-use story_time_core::config::{FORMAT, UserConfig};
+use story_time_core::config::{FORMAT, META_DIR, UserConfig};
 use story_time_core::contents::Place;
 use story_time_core::example;
 use story_time_core::git;
 use story_time_core::history::History;
 use story_time_core::ideas;
+use story_time_core::ignored::IGNORED_FILE;
 use story_time_core::rename;
 use story_time_core::scaffold::{self, NewBook, NewProject, NewResearch, Step};
 use story_time_core::scratchpad::{self, Scratchpad};
@@ -975,9 +976,27 @@ pub fn check(vault: &Vault, cwd: &Path, project: Option<&str>, json: bool) -> Re
     let project = vault.find_project(project, cwd)?;
     let report = check::check(vault, &project)?;
     println!("\n  World bible check: {}\n", project.title());
+    let ignored = || {
+        if !report.ignored.is_empty() {
+            println!(
+                "\n  {} not shown, as you chose: see the end of Check in the \
+                 Story Time app,\n  or {}.",
+                plural(report.ignored.len() as u64, "suggestion", "suggestions"),
+                vault.display(&vault.root.join(META_DIR).join(IGNORED_FILE))
+            );
+        }
+    };
     if report.is_clean() {
         println!("  Nothing to report.");
+        ignored();
         return Ok(());
+    }
+    if !report.conflicts.is_empty() {
+        println!("  Times that seem to disagree:");
+        for conflict in &report.conflicts {
+            println!("    {}", conflict.describe());
+        }
+        println!();
     }
     for (heading, links) in [
         (
@@ -1093,15 +1112,19 @@ pub fn check(vault: &Vault, cwd: &Path, project: Option<&str>, json: bool) -> Re
         ("Empty scenes", &report.empty_scenes),
     ] {
         if !scenes.is_empty() {
-            println!("  {label}: {}", scenes.join(", "));
+            let names: Vec<&str> = scenes.iter().map(|scene| scene.name.as_str()).collect();
+            println!("  {label}: {}", names.join(", "));
         }
     }
     if !report.unreadable_frontmatter.is_empty() {
-        println!("\n  Properties (frontmatter) that are not valid YAML:");
+        println!(
+            "\n  Files with a mistake in them, so they can't be read (for a note, in its properties):"
+        );
         for (path, error) in &report.unreadable_frontmatter {
             println!("    {}: {error}", vault.display(path));
         }
     }
+    ignored();
     Ok(())
 }
 

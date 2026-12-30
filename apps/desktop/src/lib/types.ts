@@ -382,24 +382,62 @@ export interface BookProgress {
   history: { date: string; words: number }[];
 }
 
+/** One of Check's suggestions, by what it's about: what `ignoreSuggestions` takes. */
+export interface Suggestion {
+  kind: string;
+  about: string[];
+}
+
+/** A scene Check points at, by its full path and name. */
+export interface CheckedScene {
+  path: string;
+  title: string;
+  ignore: Suggestion;
+}
+
+/** Scenes whose times seem to disagree with each other, or with a character's birth or death. */
+export interface TimeConflict {
+  kind: "two-places" | "before-birth" | "after-death";
+  character: string;
+  /** The character's note. */
+  note: string;
+  /** The two scenes, or the one. */
+  scenes: { path: string; title: string; at: string; location: string | null }[];
+  /** When the character is born or dies. */
+  turn: string | null;
+  ignore: Suggestion;
+}
+
+/** Everything here but `copies` and `unreadable` is a suggestion the writer can ignore. */
 export interface CheckReport {
   /** Notes with a second copy that cloud storage kept: the note's full path, and the copy's on the bookshelf. */
   copies: { note: string; title: string; copy: string }[];
-  undocumented: { name: string; sources: string[] }[];
-  ambiguousLinks: { name: string; sources: string[] }[];
-  aliasLinks: { name: string; sources: string[] }[];
-  brokenEntries: { name: string; sources: string[] }[];
-  repeated: string[];
-  notOnPage: { kind: string; name: string }[];
-  /** Each with the note's full path when Story Time can rename it. */
+  conflicts: TimeConflict[];
+  undocumented: { name: string; sources: string[]; ignore: Suggestion }[];
+  ambiguousLinks: { name: string; sources: string[]; ignore: Suggestion }[];
+  aliasLinks: { name: string; sources: string[]; ignore: Suggestion }[];
+  brokenEntries: { name: string; sources: string[]; ignore: Suggestion }[];
+  repeated: CheckedScene[];
+  notOnPage: { kind: string; name: string; ignore: Suggestion }[];
   /** Words in the scenes a typo or a capital away from a world-bible name, with the note it belongs to. */
-  nearMisses: { word: string; term: string; note: string; name: string; caseOnly: boolean; scenes: string[] }[];
-  misnamed: { path: string; to: string; note: string | null }[];
-  drifted: { path: string; to: string; note: string | null }[];
-  withoutStatus: string[];
-  withoutSynopsis: string[];
-  emptyScenes: string[];
+  nearMisses: {
+    word: string;
+    term: string;
+    note: string;
+    name: string;
+    caseOnly: boolean;
+    scenes: string[];
+    ignore: Suggestion;
+  }[];
+  /** Each with the note's full path when Story Time can rename it. */
+  misnamed: { path: string; to: string; note: string | null; ignore: Suggestion }[];
+  drifted: { path: string; to: string; note: string | null; ignore: Suggestion }[];
+  withoutStatus: CheckedScene[];
+  withoutSynopsis: CheckedScene[];
+  emptyScenes: CheckedScene[];
   unreadable: { path: string; error: string }[];
+  /** What the lists above leave out, because the writer said to ignore it. */
+  ignored: { what: string; ignore: Suggestion }[];
 }
 
 export interface CompileResult {
