@@ -17,6 +17,8 @@ dunce = "1"
 getrandom = "0.4"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
+# Dropbox says where its folder is in a JSON file.
+serde_json = "1"
 # Comparing two versions of a note, sentence by sentence and word by word.
 similar = "2"
 # Reading git history copies past commits into a temporary folder.

@@ -69,8 +69,8 @@ export const app = $state({
   vault: null as VaultInfo | null,
   /** The welcome screen's form for starting a bookshelf is showing. */
   starting: false,
-  /** The welcome screen's form for opening a bookshelf from another computer is showing. */
-  cloning: false,
+  /** The welcome screen's list of bookshelves to open is showing. */
+  opening: false,
   /** A folder holding other things, waiting for the writer to say it may be set up. */
   pendingFolder: null as FolderInfo | null,
   choices: null as Choices | null,
@@ -363,7 +363,7 @@ export async function disconnectSync(): Promise<SettingsInfo | null> {
 export async function cloneBookshelf(address: string, place: string) {
   if (!(await settle())) return;
   app.vault = await api.cloneBookshelf(address, place);
-  app.cloning = false;
+  app.opening = false;
   app.view = "write";
   await enterVault();
 }
@@ -482,10 +482,12 @@ export async function setUpPendingFolder() {
   if (folder) await openFolder(folder.path);
 }
 
-async function openFolder(path: string) {
+export async function openFolder(path: string) {
   if (!(await settle())) return;
   try {
     app.vault = await api.openVault(path);
+    app.starting = false;
+    app.opening = false;
     app.view = "write";
     if (!app.vault.needsUpgrade) await enterVault();
   } catch (error) {
@@ -505,15 +507,20 @@ export async function chooseBookshelfPlace(current: string): Promise<string | nu
 }
 
 /**
- * Makes a new bookshelf, with the example world if asked, and opens it. Errors are left to the
- * caller, which shows them in its form.
+ * Makes a new bookshelf and opens it, on the first scene of the book the writer named. Errors are
+ * left to the caller, which shows them in its form.
  */
-export async function startBookshelf(place: string, name: string, example: boolean) {
+export async function startBookshelf(how: Parameters<typeof api.startBookshelf>[0]) {
   if (!(await settle())) return;
-  app.vault = await api.createBookshelf(place, name, example);
+  const started = await api.startBookshelf(how);
+  app.vault = started.vault;
   app.starting = false;
   app.view = "write";
   await enterVault();
+  const book = started.book;
+  if (book) await selectProject(book.project, book.book, book.scene);
+  if (started.copied) toast("That repository already held a bookshelf, so Story Time opened it here.");
+  for (const problem of started.problems) toast(problem, undefined, "error");
 }
 
 /** Upgrades a folder in story-time 0.1's layout, then opens it. */

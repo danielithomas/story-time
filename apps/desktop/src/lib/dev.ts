@@ -36,7 +36,17 @@ async function welcomeTour(dir: string) {
   await shot("welcome");
   app.starting = true;
   await shot("start");
+  document.querySelector<HTMLDetailsElement>(".welcome details")?.setAttribute("open", "");
+  const address = document.querySelector<HTMLInputElement>(".welcome details input");
+  if (address) {
+    address.value = "https://github.com/writer/stories.git";
+    address.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  await shot("start-git");
   app.starting = false;
+  app.opening = true;
+  await shot("open");
+  app.opening = false;
   app.pendingFolder = { path: "/home/writer/Documents", name: "Documents", state: "occupied", adds: [".story-time/", "templates/"] };
   await shot("set-up");
   app.pendingFolder = null;

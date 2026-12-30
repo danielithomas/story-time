@@ -25,7 +25,7 @@
 
 {#if !app.ready}
   <div class="loading"></div>
-{:else if !app.vault || app.vault.needsUpgrade || app.pendingFolder || app.starting}
+{:else if !app.vault || app.vault.needsUpgrade || app.pendingFolder || app.starting || app.opening}
   <Welcome />
 {:else}
   <div class="shell {layout}">

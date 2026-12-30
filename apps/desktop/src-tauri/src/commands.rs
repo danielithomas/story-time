@@ -15,7 +15,6 @@ use story_time_core::compare;
 use story_time_core::compile::{self, Format};
 use story_time_core::contents::{self, ChapterSpot, Contents, Moved, Place, Spot};
 use story_time_core::delete;
-use story_time_core::example;
 use story_time_core::git;
 use story_time_core::history::History;
 use story_time_core::ideas;
@@ -26,6 +25,7 @@ use story_time_core::rename;
 use story_time_core::scaffold::{self, NewBook, NewProject, NewResearch};
 use story_time_core::scratchpad::{self, Scratchpad};
 use story_time_core::search;
+use story_time_core::start;
 use story_time_core::structures::{self, STRUCTURES};
 use story_time_core::sync;
 use story_time_core::text::thousands;
@@ -34,7 +34,7 @@ use story_time_core::undo::Undo;
 use story_time_core::upgrade;
 use story_time_core::vault::{Measured, canonical};
 use story_time_core::{Book, Form, NoteKind, Project, Scene, Vault, check, config, words};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{State, WebviewWindow};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -527,28 +527,110 @@ pub async fn inspect_folder(path: String) -> CmdResult<FolderInfo> {
     })
 }
 
-/// Where a new bookshelf goes unless the writer chooses somewhere else: their Documents folder.
-#[tauri::command]
-pub fn default_bookshelf_place(app: AppHandle) -> CmdResult<String> {
-    let place = app.path().document_dir().or_else(|_| app.path().home_dir());
-    Ok(place.map_err(|e| e.to_string())?.display().to_string())
+/// Somewhere a bookshelf is, or could go.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfPlace {
+    /// The cloud storage service that keeps it online, such as OneDrive.
+    service: Option<String>,
+    folder: String,
+    /// The folder as the writer would recognise it: `~/Documents/Story-Time`.
+    shown: String,
+    /// The folder's own name.
+    name: String,
 }
 
-/// Makes a new bookshelf called `name` in `place`, with the example world if asked, then opens it.
+fn shelf_place(around: &start::Surroundings, service: Option<String>, folder: &Path) -> ShelfPlace {
+    ShelfPlace {
+        service,
+        folder: folder.display().to_string(),
+        shown: around.shown(folder),
+        name: folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartingPlaces {
+    /// Where a new bookshelf can go, the suggested place first. The last is only on this computer.
+    places: Vec<ShelfPlace>,
+    /// The bookshelves already on this computer, other than the one that's open.
+    bookshelves: Vec<ShelfPlace>,
+}
+
+/// Where a writer can start a bookshelf, and the ones they could open instead.
 #[tauri::command]
-pub async fn create_bookshelf(
-    place: String,
-    name: String,
+pub async fn starting_places(state: State<'_, AppState>) -> CmdResult<StartingPlaces> {
+    let around = start::Surroundings::of_this_computer().or_message()?;
+    let open = match state.is_open() {
+        true => Some(state.any_vault()?.root),
+        false => None,
+    };
+    Ok(StartingPlaces {
+        places: around
+            .places()
+            .into_iter()
+            .map(|place| shelf_place(&around, place.service, &place.folder))
+            .collect(),
+        bookshelves: around
+            .bookshelves()
+            .into_iter()
+            .filter(|found| canonical(&found.folder).ok() != open)
+            .map(|found| shelf_place(&around, found.service, &found.folder))
+            .collect(),
+    })
+}
+
+/// The folder a new bookshelf gets when the writer picks `picked` for it.
+#[tauri::command]
+pub async fn folder_for_bookshelf(picked: String) -> CmdResult<ShelfPlace> {
+    let folder = start::folder_in(Path::new(&picked)).or_message()?;
+    let around = start::Surroundings::of_this_computer().or_message()?;
+    Ok(shelf_place(&around, around.service(&folder), &folder))
+}
+
+/// How starting a bookshelf went.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedInfo {
+    vault: VaultInfo,
+    /// The first book, if the writer said what they're writing.
+    book: Option<CreatedBook>,
+    /// The git repository already held a bookshelf, which was copied here.
+    copied: bool,
+    /// What couldn't be done, in sentences.
+    problems: Vec<String>,
+}
+
+/// Makes a new bookshelf in `folder` and opens it: with a first book called `title` and the
+/// example world, if asked, and syncing with the git repository at `address`, if there is one.
+#[tauri::command]
+pub async fn start_bookshelf(
+    folder: String,
+    title: String,
     example: bool,
+    address: Option<String>,
     state: State<'_, AppState>,
     window: WebviewWindow,
-) -> CmdResult<VaultInfo> {
-    let root = scaffold::create_bookshelf(Path::new(&place), &name).or_message()?;
-    if example {
-        let vault = Vault::open(&root).or_message()?;
-        example::add_example(&vault, Local::now().naive_local()).or_message()?;
-    }
-    enter(&root, &state, &window)
+) -> CmdResult<StartedInfo> {
+    let how = start::Start {
+        folder: Path::new(&folder),
+        title: &title,
+        example,
+        address: address.as_deref(),
+    };
+    let started = start::start(&how, Local::now().naive_local()).or_message()?;
+    Ok(StartedInfo {
+        vault: enter(&started.root, &state, &window)?,
+        book: started
+            .book
+            .map(|(project, book, scene)| created_book(&project, &book, &scene)),
+        copied: started.copied,
+        problems: started.problems,
+    })
 }
 
 /// Opens a bookshelf, setting it up if it is new, and remembers it for next time. A folder in
@@ -1151,20 +1233,13 @@ pub struct CreatedBook {
     scene: String,
 }
 
-/// The name of the scene a book made in the app starts with. The CLI leaves new books empty,
-/// since its users name their scenes as they add them.
-const FIRST_SCENE: &str = "Scene 1";
-
-fn created_book(vault: &Vault, project: &Project, book: &Book) -> CmdResult<CreatedBook> {
-    let today = Local::now().date_naive();
-    let scene =
-        scaffold::add_scene(vault, project, book, FIRST_SCENE, Place::End, today).or_message()?;
-    Ok(CreatedBook {
+fn created_book(project: &Project, book: &Book, scene: &Path) -> CreatedBook {
+    CreatedBook {
         project: project.slug.clone(),
         title: book.title(),
         book: book.slug.clone(),
-        scene: scene.path.display().to_string(),
-    })
+        scene: scene.display().to_string(),
+    }
 }
 
 fn new_book<'a>(
@@ -1201,9 +1276,10 @@ pub async fn create_project(
         book: new_book(&title, &form, target, &structure)?,
     };
     let idea = from_idea.as_deref().filter(|idea| !idea.trim().is_empty());
-    let (project, book) =
-        scaffold::start_project(&vault, &spec, idea, Local::now().naive_local()).or_message()?;
-    created_book(&vault, &project, &book)
+    let now = Local::now().naive_local();
+    let (project, book) = scaffold::start_project(&vault, &spec, idea, now).or_message()?;
+    let scene = start::first_scene(&vault, &project, &book, now).or_message()?;
+    Ok(created_book(&project, &book, &scene))
 }
 
 /// Adds another book to a project.
@@ -1218,9 +1294,10 @@ pub async fn create_book(
 ) -> CmdResult<CreatedBook> {
     let (vault, project) = state.project(&slug)?;
     let spec = new_book(&title, &form, target, &structure)?;
-    let book =
-        scaffold::start_book(&vault, &project, &spec, Local::now().naive_local()).or_message()?;
-    created_book(&vault, &project, &book)
+    let now = Local::now().naive_local();
+    let book = scaffold::start_book(&vault, &project, &spec, now).or_message()?;
+    let scene = start::first_scene(&vault, &project, &book, now).or_message()?;
+    Ok(created_book(&project, &book, &scene))
 }
 
 #[derive(Serialize)]
