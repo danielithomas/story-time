@@ -70,6 +70,10 @@ function drag(from: Element | null, to: Element | null) {
   }
 }
 
+/** Clicks one of a group of buttons, counting from the end if `index` is negative. */
+const choose = (group: string, index: number) =>
+  [...document.querySelectorAll<HTMLElement>(`[aria-label="${group}"] button`)].at(index)?.click();
+
 const press = (type: string, init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent(type, { bubbles: true, ...init }));
 
 async function snapshotTour(dir: string) {
@@ -122,6 +126,15 @@ async function snapshotTour(dir: string) {
       },
     ],
     ["timeline-undated", () => document.querySelector(".view")?.scrollTo(0, 1e6)],
+    [
+      "timeline-world",
+      () => {
+        document.querySelector(".view")?.scrollTo(0, 0);
+        app.wholeWorld = true;
+      },
+    ],
+    ["timeline-zoomed", () => choose("Zoom", -1)],
+    ["timeline-lanes", () => choose("Lanes", 1)],
     ["progress", () => (app.view = "progress")],
     ["check", () => (app.view = "check")],
     ["ideas", () => (app.view = "ideas")],

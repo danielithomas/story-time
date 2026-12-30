@@ -35,6 +35,7 @@ import type {
   TodayInfo,
   VaultInfo,
   WaitingNote,
+  WorldTimeline,
 } from "./types";
 
 export const api = {
@@ -133,6 +134,7 @@ export const api = {
     invoke<BookProgress>("book_progress", { slug, book, days }),
   checkProject: (slug: string) => invoke<CheckReport>("check_project", { slug }),
   bookTimeline: (slug: string, book: string | null) => invoke<TimelineView>("book_timeline", { slug, book }),
+  worldTimeline: (slug: string) => invoke<WorldTimeline>("world_timeline", { slug }),
   compileBook: (slug: string, book: string | null, format: string) =>
     invoke<CompileResult>("compile_book", { slug, book, format }),
   listIdeas: () => invoke<Idea[]>("list_ideas"),

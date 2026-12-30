@@ -10,6 +10,7 @@
 //! Front ends (the CLI and the desktop app) sit on top of this crate.
 
 pub mod backup;
+pub mod chart;
 pub mod check;
 pub mod compare;
 pub mod compile;

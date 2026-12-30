@@ -10,6 +10,7 @@ use chrono::{Days, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use story_time_core::backup;
+use story_time_core::chart;
 use story_time_core::compare;
 use story_time_core::compile::{self, Format};
 use story_time_core::contents::{self, ChapterSpot, Contents, Moved, Place, Spot};
@@ -1922,6 +1923,11 @@ pub struct TimelineItem {
     name: String,
     /// The scene, or the timeline note.
     path: String,
+    /// The scene's book, by folder and title, its point of view and its location.
+    book: Option<String>,
+    book_title: Option<String>,
+    pov: Option<String>,
+    location: Option<String>,
     /// Its place in the book's reading order, from 1, and its chapter's heading.
     told: Option<usize>,
     chapter: Option<String>,
@@ -1940,6 +1946,10 @@ fn timeline_item(note: &Path, entry: &timeline::Entry) -> TimelineItem {
         kind: "event",
         name: String::new(),
         path: note.display().to_string(),
+        book: None,
+        book_title: None,
+        pov: None,
+        location: None,
         told: None,
         chapter: None,
         when: entry.when.clone(),
@@ -1954,6 +1964,10 @@ fn timeline_item(note: &Path, entry: &timeline::Entry) -> TimelineItem {
             item.kind = "scene";
             item.name = scene.name.clone();
             item.path = scene.path.display().to_string();
+            item.book = Some(scene.book.clone());
+            item.book_title = Some(scene.book_title.clone());
+            item.pov = scene.pov.clone();
+            item.location = scene.location.clone();
             item.told = scene.told.as_ref().map(|told| told.position);
             item.chapter = scene.told.as_ref().map(|told| told.chapter.clone());
         }
@@ -1970,8 +1984,12 @@ pub async fn book_timeline(
     let (_vault, project, book) = state.book(&slug, book.as_deref())?;
     let mut world = timeline::timeline(&project).or_message()?;
     world.keep_book(&book.slug);
+    Ok(timeline_view(&project, &world))
+}
+
+fn timeline_view(project: &Project, world: &timeline::Timeline) -> TimelineView {
     let note = project.timeline_path();
-    Ok(TimelineView {
+    TimelineView {
         placed: world
             .placed
             .iter()
@@ -1991,6 +2009,112 @@ pub async fn book_timeline(
             })
             .collect(),
         note: note.display().to_string(),
+    }
+}
+
+/// The whole world's timeline, with every book's scenes, laid out at each zoom level.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldTimeline {
+    #[serde(flatten)]
+    view: TimelineView,
+    levels: Vec<TimelineLevel>,
+    bands: Vec<TimelineBand>,
+    lives: Vec<TimelineLife>,
+}
+
+/// One zoom level: a column for each time in one of the units the world's times are written in.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineLevel {
+    /// The unit, as the writer names it: "Year", "Ship-year".
+    unit: String,
+    columns: Vec<TimelineColumn>,
+    /// The column each of `placed` is in.
+    at: Vec<usize>,
+    /// For each of `lives`, their age in each column they're alive in.
+    ages: Vec<Vec<Option<String>>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineColumn {
+    group: Option<String>,
+    label: Option<String>,
+}
+
+/// The stretch a book's telling covers, as indexes into `placed`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineBand {
+    book: String,
+    title: String,
+    first: usize,
+    last: usize,
+}
+
+/// A character whose birth is on the timeline. `born` and `died` are indexes into `placed`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineLife {
+    name: String,
+    path: String,
+    born: usize,
+    died: Option<usize>,
+}
+
+#[tauri::command]
+pub async fn world_timeline(slug: String, state: State<'_, AppState>) -> CmdResult<WorldTimeline> {
+    let (_vault, project) = state.project(&slug)?;
+    let world = timeline::timeline(&project).or_message()?;
+    let chart = chart::chart(&project, &world).or_message()?;
+    Ok(WorldTimeline {
+        view: timeline_view(&project, &world),
+        levels: chart
+            .levels
+            .into_iter()
+            .map(|level| TimelineLevel {
+                unit: level.unit.label,
+                columns: level
+                    .columns
+                    .into_iter()
+                    .map(|column| TimelineColumn {
+                        group: column.group,
+                        label: column.label,
+                    })
+                    .collect(),
+                at: level.at,
+                ages: level
+                    .ages
+                    .into_iter()
+                    .map(|ages| {
+                        ages.into_iter()
+                            .map(|age| age.map(chart::Age::describe))
+                            .collect()
+                    })
+                    .collect(),
+            })
+            .collect(),
+        bands: chart
+            .bands
+            .into_iter()
+            .map(|band| TimelineBand {
+                book: band.book,
+                title: band.title,
+                first: band.first,
+                last: band.last,
+            })
+            .collect(),
+        lives: chart
+            .lives
+            .into_iter()
+            .map(|life| TimelineLife {
+                name: life.character.title(),
+                path: life.character.path.display().to_string(),
+                born: life.born,
+                died: life.died,
+            })
+            .collect(),
     })
 }
 
