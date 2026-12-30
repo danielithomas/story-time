@@ -13,6 +13,11 @@ Obsidian can open a bookshelf as a vault, and an existing Obsidian vault works a
 
 Download the installer for your system from the [releases](https://github.com/danielithomas/story-time/releases). That is all most people need: the desktop app does everything the command does.
 
+The installers aren't signed with a paid certificate, so Windows and macOS ask you to confirm the first time:
+
+- **Windows:** if SmartScreen says "Windows protected your PC", choose **More info**, then **Run anyway**.
+- **macOS:** open Story Time once and close the warning. Then in **System Settings → Privacy & Security**, scroll down, choose **Open Anyway**, and then **Open**. An app you [build yourself](#running-it) on your own Mac opens without this.
+
 The `story-time` command is attached to each release too, as an archive for each system: unpack it and put `story-time` in a folder on your PATH. Or build it from source:
 
 ```sh
@@ -200,7 +205,7 @@ npm run tauri dev      # run with live reload
 npm run tauri build    # build installers (.deb, .rpm, .AppImage) into target/release/bundle
 ```
 
-On Windows, install the [Tauri prerequisites](https://tauri.app/start/prerequisites/) and run the same npm commands to get an `.msi` installer.
+On Windows, install the [Tauri prerequisites](https://tauri.app/start/prerequisites/) and run the same npm commands to get an `.msi` installer; on macOS, the same gets a `.app` and a `.dmg`.
 
 Spellcheck uses the system dictionaries (hunspell on Linux). Set the language per folder in `.story-time/config.toml`, for example `spelling = ["en_AU"]`; the default is the system language.
 
@@ -267,6 +272,8 @@ The tour leaves the app open; close it (`pkill -x story-time-desk` on Linux, `St
 ### Releases
 
 Pushing a version tag builds the installers on GitHub (`.github/workflows/release.yml`): `.deb`, `.rpm` and `.AppImage` on Ubuntu 22.04, `.msi` and `-setup.exe` on Windows, and a `.dmg` each for Apple silicon and Intel Macs. They are attached to a draft release, which stays private until you publish it.
+
+The Mac app has an ad-hoc signature (`signingIdentity` is `-` in `tauri.conf.json`): free, and enough for Apple silicon to run it, but macOS still asks the first time. Signing and notarising it to remove that needs an Apple Developer Program membership.
 
 1. Set the new version in `Cargo.toml` (`[workspace.package]`), `apps/desktop/src-tauri/tauri.conf.json` and `apps/desktop/package.json` (`npm version 0.2.0 --no-git-tag-version` updates its lock file too), then run `cargo check` so `Cargo.lock` follows. The workflow stops if the tag and the versions disagree.
 2. Commit, then tag and push: `git tag -a v0.2.0 -m "v0.2.0" && git push origin main v0.2.0`.
