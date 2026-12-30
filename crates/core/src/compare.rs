@@ -101,10 +101,12 @@ pub enum Pick {
     Both,
 }
 
-/// Compares two versions of a note's text, frontmatter and all.
+/// Compares two versions of a note's text, frontmatter and all. Line endings are no difference:
+/// git can give a note Windows line endings on one computer and Unix ones on another.
 pub fn compare(here: &str, other: &str) -> Comparison {
-    let (here_yaml, here_body) = note::split_frontmatter(here);
-    let (other_yaml, other_body) = note::split_frontmatter(other);
+    let (here, other) = (unix_lines(here), unix_lines(other));
+    let (here_yaml, here_body) = note::split_frontmatter(&here);
+    let (other_yaml, other_body) = note::split_frontmatter(&other);
     Comparison {
         properties: compare_properties(here_yaml, other_yaml),
         parts: compare_bodies(here_body, other_body),
@@ -142,10 +144,15 @@ pub fn combine(here: &str, other: &str, properties: &[String], picks: &[Pick]) -
             },
         })
         .collect();
-    if body == note::split_frontmatter(&content).1 {
+    if body == unix_lines(note::split_frontmatter(&content).1) {
         return Ok(content);
     }
     Ok(note::replace_body(&content, &body))
+}
+
+/// `text` with Unix line endings.
+fn unix_lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
 }
 
 fn compare_properties(here: Option<&str>, other: Option<&str>) -> Vec<PropertyDifference> {
@@ -448,6 +455,32 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn line_endings_are_no_difference() {
+        // On Windows, git can check a note out with Windows line endings, while the other
+        // computer's version, read from the history, has Unix ones.
+        let here = "---\r\nstatus: draft\r\n---\r\n# Arrival\r\n\r\nShe came ashore. The tide was out.\r\n\r\nNobody waited.\r\n";
+        let other = here.replace("\r\n", "\n");
+        let comparison = compare(here, &other);
+        assert!(comparison.properties.is_empty(), "{comparison:#?}");
+        assert!(differences(&comparison).is_empty(), "{comparison:#?}");
+
+        let other = other.replace("The tide was out.", "The tide was in.");
+        let comparison = compare(here, &other);
+        assert_eq!(
+            differences(&comparison),
+            [(
+                "The tide was out.".to_string(),
+                "The tide was in.".to_string()
+            )]
+        );
+        assert_eq!(
+            combine(here, &other, &[], &[Pick::Other]).unwrap(),
+            here.replace("was out", "was in"),
+            "the note keeps this computer's line endings"
+        );
     }
 
     #[test]

@@ -210,15 +210,16 @@ pub fn plan(vault: &Vault) -> Result<Plan> {
         worlds.push(world);
     }
 
-    // Nothing may land on another file.
-    let lower = |path: &Path| path.to_string_lossy().to_lowercase();
-    let sources: HashSet<String> = planner.moves.iter().map(|(from, _)| lower(from)).collect();
+    // Nothing may land on another file. Paths are compared folder by folder, so a path from the
+    // config such as `Scratchpad/Ideas.md` matches one made with Windows' `\`.
+    let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let sources: HashSet<PathBuf> = planner.moves.iter().map(|(from, _)| lower(from)).collect();
     let created = worlds
         .iter()
         .flat_map(|world| [&world.note, &world.timeline]);
     let mut targets = HashSet::new();
     for to in planner.moves.iter().map(|(_, to)| to).chain(created) {
-        let shown = vault.relative(to).display();
+        let shown = vault.display(to);
         if !targets.insert(lower(to)) {
             bail!("two files would both become {shown}; rename one, then upgrade again");
         }
@@ -555,7 +556,7 @@ fn backup(vault: &Vault, now: NaiveDateTime) -> Result<PathBuf> {
     let backups = vault.meta_dir().join(BACKUPS_DIR);
     let dir = backups.join(now.format("%Y-%m-%d-%H%M%S").to_string());
     if dir.exists() {
-        bail!("{} already exists", vault.relative(&dir).display());
+        bail!("{} already exists", vault.display(&dir));
     }
     let skip = [vault.root.join(".git"), backups, vault.build_dir()];
     copy_tree(&vault.root, &dir, &skip)?;
@@ -798,6 +799,16 @@ mod tests {
         fs::write(path, content).unwrap();
     }
 
+    #[test]
+    fn old_templates_were_built_with_unix_line_endings() {
+        for (name, text) in OLD_TEMPLATES {
+            assert!(
+                !text.contains('\r'),
+                "{name} was built with Windows line endings: check out with the repository's .gitattributes"
+            );
+        }
+    }
+
     fn read(root: &Path, path: &str) -> String {
         fs::read_to_string(root.join(path)).unwrap()
     }
@@ -894,7 +905,18 @@ mod tests {
 
         // The vault's own files.
         assert_eq!(read(root, "scratchpad/ideas.md"), IDEAS, "moved as it was");
-        assert!(!root.join("Scratchpad").exists() && !root.join("Templates").exists());
+        let names: Vec<String> = fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().any(|name| name == "scratchpad")
+                && names.iter().any(|name| name == "templates")
+                && !names
+                    .iter()
+                    .any(|name| name == "Scratchpad" || name == "Templates"),
+            "the folders' names change even where case doesn't tell them apart: {names:?}"
+        );
         assert_eq!(
             read(root, "scratchpad/loose-thought.md"),
             "---\ntype: scrap\naliases:\n  - Loose Thought\n---\nKept for later.\n"
@@ -1009,6 +1031,16 @@ mod tests {
         let dir = old_vault();
         write(dir.path(), "templates/daily-note.md", "Another template.\n");
         let vault = Vault::open(dir.path()).unwrap();
+        // Where names that differ only in case are one file (Windows, macOS), templates/ is the
+        // old Templates/, so there's no clash: the file is one more template, kept as its own.
+        if dir.path().join("TEMPLATES").is_dir() {
+            let plan = plan(&vault).unwrap();
+            let targets: Vec<String> = plan.moves.iter().map(|(_, to)| vault.display(to)).collect();
+            for kept in ["templates/daily-note.md", "templates/daily-note-2.md"] {
+                assert!(targets.iter().any(|to| to == kept), "{targets:?}");
+            }
+            return;
+        }
         let message = plan(&vault).unwrap_err().to_string();
         assert!(
             message.contains("templates/daily-note.md is in the way"),

@@ -290,9 +290,25 @@ impl UserConfig {
     }
 }
 
-/// `~/.config/story-time/config.toml` on Linux; the platform equivalent elsewhere.
+/// `~/.config/story-time/config.toml` on Linux; the platform equivalent elsewhere. A development
+/// build reads it from `STORY_TIME_CONFIG_DIR` instead, if that's set (see [`dev_folder`]).
 pub fn user_config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|dir| dir.join("story-time").join(CONFIG_FILE))
+    dev_folder("STORY_TIME_CONFIG_DIR")
+        .or_else(|| dirs::config_dir().map(|dir| dir.join("story-time")))
+        .map(|dir| dir.join(CONFIG_FILE))
+}
+
+/// In a development build, the folder the environment variable `key` names, to use in place of
+/// one of Story Time's own folders on this computer. Linux has `XDG_CONFIG_HOME` and
+/// `XDG_DATA_HOME` for that, but Windows and macOS have nothing like them, so the app and the
+/// tests could otherwise only run against the real settings. Release builds ignore it.
+pub(crate) fn dev_folder(key: &str) -> Option<PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var_os(key)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 /// The `bookshelf` set in the user config file, if there is one.

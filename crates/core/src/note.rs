@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use yaml_rust2::{Yaml, YamlLoader};
 
-use crate::text::name_from_file;
+use crate::text::{match_line_endings, name_from_file};
 use crate::words;
 
 /// Splits a note into its frontmatter (without the `---` fences) and its body.
@@ -32,12 +32,13 @@ pub fn split_frontmatter(content: &str) -> (Option<&str>, &str) {
     }
 }
 
-/// Replaces a note's body, keeping its frontmatter exactly as written.
+/// Replaces a note's body, keeping its frontmatter as written and its line endings.
 pub fn replace_body(content: &str, body: &str) -> String {
-    match split_frontmatter(content) {
+    let text = match split_frontmatter(content) {
         (Some(yaml), _) => format!("---\n{yaml}---\n{body}"),
         (None, _) => body.to_string(),
-    }
+    };
+    match_line_endings(content, text)
 }
 
 /// The lines under a `## heading` in a note's body, up to the next heading at the same or a
@@ -225,7 +226,7 @@ pub fn set_properties(content: &str, updates: &[(&str, PropertyValue)]) -> Strin
         }
     }
     let yaml: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    format!("---\n{yaml}---\n{body}")
+    match_line_endings(content, format!("---\n{yaml}---\n{body}"))
 }
 
 /// Removes properties from a note's text, leaving every other line as written.
@@ -246,7 +247,7 @@ pub fn remove_properties(content: &str, keys: &[&str]) -> String {
             kept.push('\n');
         }
     }
-    format!("---\n{kept}---\n{body}")
+    match_line_endings(content, format!("---\n{kept}---\n{body}"))
 }
 
 /// The key a frontmatter line starts, if it starts one at the top level.
@@ -696,6 +697,70 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             "---\nstatus: draft\n---\nMine.\n"
+        );
+    }
+
+    #[test]
+    fn keeps_windows_line_endings() {
+        let content = "---\r\ntype: scene\r\nstatus: outline\r\n---\r\n# One\r\n\r\nText.\r\n";
+        let note = Note::parse(Path::new("one.md"), content);
+        assert_eq!(note.frontmatter.str("status").as_deref(), Some("outline"));
+        assert_eq!(note.title(), "One");
+        assert_eq!(
+            set_properties(
+                content,
+                &[
+                    ("status", PropertyValue::Text("draft".into())),
+                    ("synopsis", PropertyValue::Text("Two\nlines".into())),
+                ]
+            ),
+            "---\r\ntype: scene\r\nstatus: draft\r\nsynopsis: |-\r\n  Two\r\n  lines\r\n---\r\n# One\r\n\r\nText.\r\n"
+        );
+        assert_eq!(
+            remove_properties(content, &["status"]),
+            "---\r\ntype: scene\r\n---\r\n# One\r\n\r\nText.\r\n"
+        );
+        assert_eq!(
+            replace_body(content, "# One\n\nMore text.\n"),
+            "---\r\ntype: scene\r\nstatus: outline\r\n---\r\n# One\r\n\r\nMore text.\r\n",
+            "a body from the editor takes the note's line endings"
+        );
+        let lines = ["- [[one]]".to_string(), "- [[two]]".to_string()];
+        assert_eq!(
+            set_section(
+                "# World\r\n\r\n## Books\r\n\r\n- [[one]]\r\n",
+                "Books",
+                &lines
+            ),
+            "# World\r\n\r\n## Books\r\n\r\n- [[one]]\r\n- [[two]]\r\n"
+        );
+    }
+
+    #[test]
+    fn saving_keeps_windows_line_endings() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("one.md");
+        let original = "---\r\nstatus: outline\r\n---\r\n# One\r\n\r\nText.\r\n";
+        fs::write(&path, original).unwrap();
+        let hash = content_hash(original);
+
+        // The editor hands the body back with Unix line endings: unchanged, it stays as it was.
+        let saved = save(&path, Some("# One\n\nText.\n"), &[], &hash, false).unwrap();
+        let words = Note::parse(&path, original).words();
+        assert_eq!(saved, Saved::Written { hash, words });
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+        save(
+            &path,
+            Some("# One\n\nText, and more.\n"),
+            &[("status", PropertyValue::Text("draft".into()))],
+            &content_hash(original),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "---\r\nstatus: draft\r\n---\r\n# One\r\n\r\nText, and more.\r\n"
         );
     }
 

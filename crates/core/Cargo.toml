@@ -12,6 +12,8 @@ anyhow.workspace = true
 chrono.workspace = true
 deunicode = "1"
 dirs = "7"
+# Canonical paths without the \\?\ Windows puts in front, which people shouldn't see.
+dunce = "1"
 getrandom = "0.4"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

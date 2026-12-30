@@ -799,5 +799,5 @@ pub fn shown(vault: &Vault, listed: &Listed, content: &str) -> Shown {
 }
 
 fn relative(vault: &Vault, path: &std::path::Path) -> String {
-    vault.relative(path).to_string_lossy().replace('\\', "/")
+    vault.display(path)
 }

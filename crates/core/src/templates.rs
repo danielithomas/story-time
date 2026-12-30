@@ -14,7 +14,7 @@ use regex::{Captures, Regex};
 
 use crate::note::split_frontmatter;
 use crate::project::NoteKind;
-use crate::text::yaml_escape;
+use crate::text::{match_line_endings, yaml_escape};
 use crate::vault::Vault;
 
 pub struct Template {
@@ -105,10 +105,11 @@ pub fn render(template: &str, vars: &[(&str, &str)]) -> String {
             })
             .into_owned()
     };
-    match split_frontmatter(template) {
+    let text = match split_frontmatter(template) {
         (Some(yaml), body) => format!("---\n{}---\n{}", fill(yaml, true), fill(body, false)),
         (None, body) => fill(body, false),
-    }
+    };
+    match_line_endings(template, text)
 }
 
 #[cfg(test)]
@@ -132,6 +133,14 @@ mod tests {
             note.frontmatter.str("title").as_deref(),
             Some("The \"Sample\"")
         );
+        assert_eq!(
+            render(
+                "---\r\ntitle: \"{{title}}\"\r\n---\r\n# {{title}}\r\n",
+                &[("title", "Arrival")]
+            ),
+            "---\r\ntitle: \"Arrival\"\r\n---\r\n# Arrival\r\n",
+            "a template saved with Windows line endings makes notes with them"
+        );
     }
 
     #[test]
@@ -148,6 +157,11 @@ mod tests {
             ("structure_name", "three-act"),
         ];
         for template in ALL {
+            assert!(
+                !template.default.contains('\r'),
+                "{} was built with Windows line endings: check out with the repository's .gitattributes",
+                template.file_name
+            );
             let note = Note::parse(Path::new("x.md"), &render(template.default, &vars));
             assert!(
                 note.frontmatter_error.is_none(),

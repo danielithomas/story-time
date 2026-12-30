@@ -32,7 +32,8 @@ pub enum Paper {
 
 impl Paper {
     /// The bookshelf's `paper` setting, or else US Letter in the United States and Canada (going
-    /// by its spelling languages, then the system's locale) and A4 elsewhere.
+    /// by its spelling languages, then the system's locale: `LC_ALL`, `LC_PAPER` or `LANG`, or on
+    /// Windows, which sets none of them, its regional format) and A4 elsewhere.
     pub fn of(config: &Config) -> Paper {
         match config.paper.as_deref().map(str::to_lowercase).as_deref() {
             Some("letter") => return Paper::Letter,
@@ -48,8 +49,10 @@ impl Paper {
             _ => ["LC_ALL", "LC_PAPER", "LANG"]
                 .iter()
                 .filter_map(|key| env::var(key).ok())
-                .filter(|value| !value.is_empty())
-                .take(1)
+                .find(|value| !value.is_empty())
+                // Windows sets none of them, but keeps a regional format of its own.
+                .or_else(crate::system::regional_format)
+                .into_iter()
                 .collect(),
         };
         if languages.iter().any(|code| american(code)) {

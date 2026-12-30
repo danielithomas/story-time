@@ -145,6 +145,34 @@ pub fn yaml_escape(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
+/// The line ending `text` uses, judged by its first line: `"\r\n"` for Windows line endings, else
+/// `"\n"`.
+pub fn line_ending(text: &str) -> &'static str {
+    match text.find('\n') {
+        Some(end) if text[..end].ends_with('\r') => "\r\n",
+        _ => "\n",
+    }
+}
+
+/// `text` with the line endings of `original`, the note it was made from: if `original` has
+/// Windows line endings, each line break in `text` that lacks its `\r` gains one. Otherwise `text`
+/// stays as it is. So a note rewritten in part keeps the line endings it was written with.
+pub fn match_line_endings(original: &str, text: String) -> String {
+    if line_ending(original) == "\n" {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len() + text.len() / 16);
+    let mut after_return = false;
+    for c in text.chars() {
+        if c == '\n' && !after_return {
+            out.push('\r');
+        }
+        out.push(c);
+        after_return = c == '\r';
+    }
+    out
+}
+
 /// How many single-character edits turn `a` into `b`: insertions, deletions, substitutions and
 /// swaps of two neighbours (the optimal string alignment distance).
 pub fn edit_distance(a: &str, b: &str) -> usize {
@@ -185,6 +213,22 @@ mod tests {
             "api-cross-platform-notes"
         );
         assert_eq!(slugify("!!!"), "");
+    }
+
+    #[test]
+    fn matches_line_endings() {
+        assert_eq!(line_ending("a\r\nb\n"), "\r\n");
+        assert_eq!(line_ending("a\nb\r\n"), "\n");
+        assert_eq!(line_ending("no line break"), "\n");
+        assert_eq!(
+            match_line_endings("x\r\n", "a\nb\r\nc\n".to_string()),
+            "a\r\nb\r\nc\r\n"
+        );
+        assert_eq!(
+            match_line_endings("x\n", "a\nb\r\n".to_string()),
+            "a\nb\r\n",
+            "Unix line endings leave the text as it is"
+        );
     }
 
     #[test]
