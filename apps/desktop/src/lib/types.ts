@@ -440,6 +440,38 @@ export interface CheckReport {
   ignored: { what: string; ignore: Suggestion }[];
 }
 
+/** The notes that have every word searched for, best first; only the first hundred are given. */
+export interface SearchResults {
+  total: number;
+  notes: SearchResult[];
+}
+
+export interface SearchResult {
+  path: string;
+  name: string;
+  /** As a `NoteDoc`'s, or `ideas` for the ideas file. */
+  kind: string;
+  /** The titles of the world and book it belongs to. */
+  project: string | null;
+  book: string | null;
+  matches: number;
+  excerpts: SearchExcerpt[];
+}
+
+/** A line with the words in it, in pieces. */
+export interface SearchExcerpt {
+  pieces: { text: string; found: boolean }[];
+  /** Where in the note's text the first of them is; `null` in a property. */
+  spot: SearchSpot | null;
+}
+
+/** A place in a note's text: the line, from 0, and where along it. */
+export interface SearchSpot {
+  line: number;
+  column: number;
+  length: number;
+}
+
 export interface CompileResult {
   path: string;
   chapters: number;

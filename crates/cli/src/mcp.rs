@@ -173,9 +173,9 @@ fn tools() -> Vec<Value> {
         tool(
             "search",
             "Search notes",
-            "The notes that have every word searched for, in any case, in their text or \
-             properties; a \"quoted phrase\" counts as one. Notes named by a word come first, \
-             each with the first few lines the words appear in.",
+            "The notes that have every word searched for, in any case, in their name, text or \
+             properties; a \"quoted phrase\" counts as one. Notes named by the words come first, \
+             each with a few of the lines that have the most of them.",
             schema(
                 json!({
                     "query": text("The words to look for."),

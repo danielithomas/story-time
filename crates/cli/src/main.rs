@@ -190,8 +190,8 @@ enum Command {
         #[command(flatten)]
         output: Output,
     },
-    /// Find the notes that have every word searched for, in any case, in their text or
-    /// properties. A "quoted phrase" counts as one. Notes named by a word come first.
+    /// Find the notes that have every word searched for, in any case, in their name, text or
+    /// properties. A "quoted phrase" counts as one. Notes named by the words come first.
     Search {
         /// The words to look for.
         #[arg(required = true, num_args = 1..)]

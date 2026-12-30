@@ -32,6 +32,7 @@ import type {
   SaveResult,
   ScenePlace,
   SceneSpot,
+  SearchResults,
   SettingsInfo,
   ShelfPlace,
   StartedInfo,
@@ -158,6 +159,8 @@ export const api = {
   /** Ignores suggestions Check made about a world, or with `ignore` false, lets it make them again. */
   ignoreSuggestions: (slug: string, suggestions: Suggestion[], ignore: boolean) =>
     invoke<void>("ignore_suggestions", { slug, suggestions, ignore }),
+  /** Searches every note, or with `slug`, one world's. */
+  searchNotes: (query: string, slug: string | null) => invoke<SearchResults>("search_notes", { query, slug }),
   bookTimeline: (slug: string, book: string | null) => invoke<TimelineView>("book_timeline", { slug, book }),
   worldTimeline: (slug: string) => invoke<WorldTimeline>("world_timeline", { slug }),
   compileBook: (slug: string, book: string | null, format: string) =>

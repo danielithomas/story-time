@@ -4,6 +4,7 @@
     compile,
     openNewBook,
     openNewProject,
+    openSearch,
     selectBook,
     selectProject,
     toggleFocus,
@@ -77,6 +78,7 @@
   </nav>
 
   <div class="right">
+    <button class="btn" title="Search every note (Ctrl+Shift+F)" onclick={openSearch}>Search</button>
     {#if app.slug}
       <details class="menu" bind:this={exportMenu}>
         <summary class="btn">Export</summary>

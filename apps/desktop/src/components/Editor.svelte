@@ -26,6 +26,16 @@
     });
   });
 
+  // Go to words searched for, once the note is loaded and showing.
+  $effect(() => {
+    const spot = app.goTo;
+    if (!spot) return;
+    void tick().then(() => {
+      app.goTo = null;
+      editor?.goTo(spot);
+    });
+  });
+
   // A note changed here and on another computer before they synced.
   const other = $derived(otherVersion());
   // Its two versions compared, or any note with an earlier version of it.
