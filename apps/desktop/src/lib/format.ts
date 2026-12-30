@@ -18,6 +18,20 @@ export function duration(minutes: number) {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
+/** When something happened, from its local time: "today at 9:41 pm", "yesterday at 9:41 pm" or "Sat 14 Nov at 9:41 pm". */
+export function when(at: string): string {
+  const date = new Date(at);
+  const daysAgo = (n: number) => {
+    const day = new Date();
+    day.setDate(day.getDate() - n);
+    return day.toDateString() === date.toDateString();
+  };
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  const day = date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year });
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${daysAgo(0) ? "today" : daysAgo(1) ? "yesterday" : day} at ${time}`;
+}
+
 /** "[[Mara Chen|Mara]]" reads as "Mara"; "[[Mara Chen]]" as "Mara Chen". */
 export const plainLinks = (text: string) =>
   text.replace(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g, (_, target: string, alias?: string) => alias ?? target);

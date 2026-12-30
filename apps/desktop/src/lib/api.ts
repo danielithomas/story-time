@@ -9,24 +9,26 @@ import type {
   BookProgress,
   ChapterSpot,
   CheckReport,
-  Compared,
-  DeletedBook,
-  DeletedChapter,
   Choices,
+  Compared,
   CompileResult,
   CreatedBook,
+  DeletedBook,
+  DeletedChapter,
+  Earlier,
   FolderInfo,
   Idea,
+  MissingNote,
   NoteDoc,
   NoteLinks,
+  NoteVersion,
   Pick,
-  RelocatedNote,
-  RenamedNote,
   ProjectSummary,
   ProjectTree,
-  Recorded,
-  SyncedInfo,
   PropertyValue,
+  Recorded,
+  RelocatedNote,
+  RenamedNote,
   SaveResult,
   ScenePlace,
   SceneSpot,
@@ -34,6 +36,7 @@ import type {
   ShelfPlace,
   StartedInfo,
   StartingPlaces,
+  SyncedInfo,
   TimelineView,
   TodayInfo,
   VaultInfo,
@@ -67,10 +70,17 @@ export const api = {
   syncPush: () => invoke<boolean>("sync_push"),
   pushInBackground: () => invoke<void>("push_in_background"),
   waitingNotes: () => invoke<WaitingNote[]>("waiting_notes"),
-  compareVersions: (path: string, copy: string | null) => invoke<Compared>("compare_versions", { path, copy }),
+  /** The open note's earlier versions in the daily backups, newest first. */
+  noteVersions: (path: string) => invoke<NoteVersion[]>("note_versions", { path }),
+  missingNotes: () => invoke<MissingNote[]>("missing_notes"),
+  /** Returns the path of the note, back in its place. */
+  bringBackNote: ({ day, place }: Earlier) => invoke<string>("bring_back_note", { version: { day, place } }),
+  compareVersions: (path: string, copy: string | null, earlier: Earlier | null) =>
+    invoke<Compared>("compare_versions", { path, copy, earlier }),
   combineVersions: (args: {
     path: string;
     copy: string | null;
+    earlier: Earlier | null;
     baseHash: string;
     otherHash: string;
     properties: string[];

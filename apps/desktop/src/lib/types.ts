@@ -68,11 +68,31 @@ export interface WaitingNote {
   service: string | null;
 }
 
-/** Two versions of a note compared: this computer's ("here") and another computer's. */
+/** Which version of a note one is: the backup that has it, and where the note was then. */
+export interface Earlier {
+  /** As YYYY-MM-DD. */
+  day: string;
+  place: string;
+}
+
+/** A note as one of the daily backups has it. */
+export interface NoteVersion extends Earlier {
+  /** When the note had last been changed, as YYYY-MM-DDTHH:MM:SS. */
+  changed: string;
+  words: number;
+}
+
+/** A note the daily backups have that isn't on the bookshelf any more. */
+export interface MissingNote {
+  title: string;
+  version: NoteVersion;
+}
+
+/** Two versions of a note compared: this one ("here") and another computer's, or an earlier one. */
 export interface Compared {
   /** Identifies this computer's version as it was compared. */
   hash: string;
-  /** Identifies the other version, which cloud storage may still change. */
+  /** Identifies the other version, which cloud storage or a new backup may still change. */
   otherHash: string;
   properties: PropertyDifference[];
   parts: ComparedPart[];

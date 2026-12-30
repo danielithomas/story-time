@@ -43,7 +43,7 @@ pub fn back_up(vault: &Vault, folder: &Path, now: NaiveDateTime) -> Result<Optio
         }
     }
     fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
-    let path = folder.join(format!("{}.zip", now.date()));
+    let path = copy_on(folder, now.date());
     let partial = path.with_extension("zip.partial");
     write_zip(&vault.root, folder, &partial)
         .with_context(|| format!("writing {}", partial.display()))?;
@@ -54,9 +54,20 @@ pub fn back_up(vault: &Vault, folder: &Path, now: NaiveDateTime) -> Result<Optio
     Ok(Some(path))
 }
 
+/// Where the copy made on `day` is, or would be.
+pub(crate) fn copy_on(folder: &Path, day: NaiveDate) -> PathBuf {
+    folder.join(format!("{day}.zip"))
+}
+
 /// Whether `folder` already holds a copy made on `day`.
 pub fn has_copy(folder: &Path, day: NaiveDate) -> bool {
-    folder.join(format!("{day}.zip")).is_file()
+    copy_on(folder, day).is_file()
+}
+
+/// The day the copy at `path` was made, by its name, or `None` if it isn't named like a copy.
+pub(crate) fn day(path: &Path) -> Option<NaiveDate> {
+    let day = path.file_name()?.to_str()?.strip_suffix(".zip")?;
+    NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()
 }
 
 /// The copies in `folder`, newest first. Only files named like `2026-11-09.zip` count, so nothing
@@ -70,12 +81,7 @@ pub fn copies(folder: &Path) -> Result<Vec<PathBuf>> {
     let mut copies = Vec::new();
     for entry in entries {
         let path = entry?.path();
-        let dated = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_suffix(".zip"))
-            .is_some_and(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok());
-        if dated && path.is_file() {
+        if day(&path).is_some() && path.is_file() {
             copies.push(path);
         }
     }

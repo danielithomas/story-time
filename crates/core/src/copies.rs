@@ -151,32 +151,39 @@ pub fn decide(
     let read = |path: &Path| {
         fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
     };
-    let current = read(&copy.note)?;
     let text = match choice {
-        Choice::ThisOne => current.clone(),
+        Choice::ThisOne => read(&copy.note)?,
         Choice::TheOther => read(&copy.path)?,
         Choice::Combined(text) => text,
     };
-    let mut replaced = None;
-    if text != current {
-        // Named as a copy too, so it is never taken for a note of its own.
-        let stem = copy.note.file_stem().unwrap_or_default().to_string_lossy();
-        let path = (1..)
-            .map(|n| {
-                let name = format!("{stem} (conflicted copy, replaced {n}).md");
-                copy.note.with_file_name(name)
-            })
-            .find(|path| !path.exists())
-            .expect("some number is unused");
-        write_new(&path, &current)?;
-        write_atomically(&copy.note, &text)?;
-        replaced = Some(path);
+    replace(&copy.note, &text, &mut discard)?;
+    discard(&copy.path).context(STILL_THERE)
+}
+
+const STILL_THERE: &str = "your choice is saved, but the version you didn't keep is still there";
+
+/// Makes `text` the note at `note`, and hands the version it replaces, if that reads differently,
+/// to `discard`. If that fails, the replaced version stays beside the note as a second copy,
+/// waiting for the writer to choose; and so it is if they ever restore it from the trash.
+pub(crate) fn replace(
+    note: &Path,
+    text: &str,
+    mut discard: impl FnMut(&Path) -> Result<()>,
+) -> Result<()> {
+    let current =
+        fs::read_to_string(note).with_context(|| format!("reading {}", note.display()))?;
+    if text == current {
+        return Ok(());
     }
-    for path in [Some(&copy.path), replaced.as_ref()].into_iter().flatten() {
-        discard(path)
-            .context("your choice is saved, but the version you didn't keep is still there")?;
-    }
-    Ok(())
+    // Named as a copy too, so it is never taken for a note of its own.
+    let stem = note.file_stem().unwrap_or_default().to_string_lossy();
+    let replaced = (1..)
+        .map(|n| note.with_file_name(format!("{stem} (conflicted copy, replaced {n}).md")))
+        .find(|path| !path.exists())
+        .expect("some number is unused");
+    write_new(&replaced, &current)?;
+    write_atomically(note, text)?;
+    discard(&replaced).context(STILL_THERE)
 }
 
 #[cfg(test)]
@@ -301,8 +308,8 @@ mod tests {
         let both = named("Arrival", "One. Two.");
         for (choice, kept, gone) in [
             (Choice::ThisOne, &one, vec![&two]),
-            (Choice::TheOther, &two, vec![&two, &one]),
-            (Choice::Combined(both.clone()), &both, vec![&two, &one]),
+            (Choice::TheOther, &two, vec![&one, &two]),
+            (Choice::Combined(both.clone()), &both, vec![&one, &two]),
         ] {
             let shelf = Shelf::new();
             let note = shelf.write("arrival.md", &one);

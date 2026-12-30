@@ -231,7 +231,11 @@ pub fn use_scrap(vault: &Vault, path: &Path, book: &Book, name: Option<&str>) ->
 
 /// Another note in `project` with the same file name as `path`, leaving out the scenes of books
 /// other than `book` (which may share names) when moving into a book.
-fn same_name_in(project: &Project, book: Option<&Book>, path: &Path) -> Result<Option<PathBuf>> {
+pub(crate) fn same_name_in(
+    project: &Project,
+    book: Option<&Book>,
+    path: &Path,
+) -> Result<Option<PathBuf>> {
     let others: Vec<PathBuf> = match book {
         Some(book) => project
             .books()?

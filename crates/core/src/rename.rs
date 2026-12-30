@@ -208,7 +208,7 @@ pub fn find(vault: &Vault, cwd: &Path, query: &str) -> Result<PathBuf> {
 
 /// A note's text with its name changed: its `title` if it has one, else its first alias, and a
 /// first heading that showed the old name.
-fn named(content: &str, note: &Note, old_name: &str, name: &str) -> String {
+pub(crate) fn named(content: &str, note: &Note, old_name: &str, name: &str) -> String {
     let content = if note.frontmatter.str("title").is_some() {
         set_properties(content, &[("title", PropertyValue::Text(name.to_string()))])
     } else {

@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { api } from "../lib/api";
+  import { plural, when } from "../lib/format";
   import {
     app,
+    bringBack,
     chooseBookshelfPlace,
     saveSettings,
     connectSync,
@@ -16,7 +18,7 @@
     type Theme,
     type Typewriter,
   } from "../lib/store.svelte";
-  import type { SettingsInfo } from "../lib/types";
+  import type { MissingNote, SettingsInfo } from "../lib/types";
 
   let settings = $state<SettingsInfo | null>(null);
   let dailyGoal = $state(0);
@@ -89,13 +91,18 @@
     turning = false;
   }
 
-  /** When a change was recorded, from its local time: "today at 9:41 pm" or "Sat 14 Nov at 9:41 pm". */
-  function when(at: string) {
-    const date = new Date(at);
-    const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    const today = new Date().toDateString() === date.toDateString();
-    const day = date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-    return `${today ? "today" : day} at ${time}`;
+  /** Notes in the backups that aren't on the bookshelf any more, once looked for. */
+  let missing = $state<MissingNote[] | null>(null);
+  let looking = $state(false);
+
+  async function lookForMissing() {
+    looking = true;
+    try {
+      missing = await api.missingNotes();
+    } catch (error) {
+      toastError(error);
+    }
+    looking = false;
   }
 
   const reveal = (path: string) => revealItemInDir(path).catch(toastError);
@@ -201,6 +208,35 @@
           No copies yet.
         {/if}
       </p>
+      {#if settings.lastBackup}
+        <p class="muted">
+          To see or bring back an earlier version of a note, open it and look under <strong>Earlier versions</strong>, on the
+          right.
+        </p>
+        <div class="actions">
+          <button id="find-missing" class="btn" disabled={looking} onclick={lookForMissing}>{looking ? "Looking…" : "Find missing notes"}</button>
+        </div>
+        {#if missing}
+          <p class="muted">
+            {missing.length ? "These are in your backups, but not on your bookshelf any more." : "No missing notes found."}
+            Notes from a book or world that has gone too aren't listed: look in the trash, or unzip a copy.
+          </p>
+          {#if missing.length}
+            <ul class="missing">
+              {#each missing as note (note.version.place)}
+                <li>
+                  <span class="what">
+                    <strong>{note.title}</strong>
+                    <span class="muted">{plural(note.version.words, "word")} · last changed {when(note.version.changed)}</span>
+                    <span class="muted">{note.version.place}</span>
+                  </span>
+                  <button class="btn" onclick={() => bringBack(note)}>Bring back</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      {/if}
     </section>
 
     <section>
@@ -379,6 +415,32 @@
   .place .path {
     flex: 1;
     min-width: 0;
+  }
+
+  .missing {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .missing li {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .missing .what {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    overflow-wrap: anywhere;
+  }
+
+  .missing .muted {
+    font-size: 12px;
   }
 
   .check {
