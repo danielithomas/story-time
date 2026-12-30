@@ -103,7 +103,7 @@ Every note story-time manages has a `type`. Properties are flat, and each name h
 | `structure` | text | The beat sheet the flow follows: `three-act`, `save-the-cat`, `heros-journey`, `story-circle`, `kishotenketsu` or `freeform`. |
 | `pov` | text | A link to the character whose point of view the scene is told from. |
 | `location` | text | A link to the location where the scene happens. |
-| `when` | text | When the scene happens in story time, in any form, such as `Year 3, day 12` or `three days after the landing`. How story-time reads it is left to the timeline work (#21). |
+| `when` | text | When the scene happens in story time, in any form, such as `Year 3, day 12` or `three days after the landing`. See [Reading times](#reading-times) for what story-time makes of it. |
 | `synopsis` | text | One or two sentences, shown on the Board and in `outline`. |
 | `goal`, `conflict`, `outcome` | text | For scenes planned that way. Nothing requires them: not every scene has to turn. |
 | `category` | text | Free text, such as technology, culture, history, organisation, species or language. |
@@ -155,9 +155,30 @@ Order is written as a Markdown list of links, readable and clickable in any edit
 
 **The world bible**, `bible/`, holds what is true in the story's world: its characters, locations, world notes (technology, culture, history and the like) and timeline. The story must stay consistent with it, and every book in the project shares it.
 
-**The timeline** is the world's chronology: the order things happened in, where a book's flow note is the order its story is told in. Scenes appear on it through their `when`. The timeline note holds what no scene shows, such as backstory, history, births and deaths, as a plain Markdown list (`- Year 3, day 12: the landing`) that reads as a chronology without story-time. Its exact format, and any invented calendar, are left to the timeline work (#21).
+**The timeline** is the world's chronology: the order things happened in, where a book's contents are the order its story is told in. Scenes appear on it through their `when`. The timeline note holds what no scene shows, such as backstory, history, births and deaths, as a plain Markdown list that reads as a chronology without story-time:
+
+```markdown
+- Year -20: [[mara-okafor|Mara Okafor]] is born
+- Year 3, day 12: the landing
+- Day 40: the first harvest
+```
+
+Each top-level item is one event: its time, a colon and a space, then what happened, with any links. story-time reads the time as it reads a `when`. An item without a colon is kept as an event with no time yet. Comments, indented items and the rest of the note are left alone.
 
 **Research** holds what is true in the real world: physics, history, references, gathered from outside sources and used to build or enrich the story. The story may draw on it or knowingly break it. A project's research lives in `<project>/research/`; research useful to several worlds lives in the bookshelf's `research/`. One note per subject, with its `source` (a URL or citation). Agents may add research notes (#23); story-time opens each with a callout saying an agent added it, so the writer knows to check it against its source. Research may also hold files that aren't Markdown, such as PDFs and images, which story-time leaves alone. Large files make a git repository slow to clone, so link to them where you can.
+
+### Reading times
+
+A time is free text, and story-time reads what it can of it. There is no calendar to set up.
+
+- **Numbered units, largest first:** `Year 3, day 12, evening`. A unit can be called anything, so an invented calendar works as written (`Cycle 7, shift 2`, `Ship-year 40`). story-time knows the usual order of years, seasons, months, weeks, days, times of day, hours and minutes, and learns where any other unit goes from the order it's written in. "of" turns the order round: `day 12 of Year 3`. Numbers can be words (`Day one`, `the third day`), and years can be negative (`Year -20`, `300 BC`).
+- **Real dates and times:** `5 March 1888`, `March 5, 1888`, `1888-03-05`, `March 1888`, `1888`; `14:30`, `9pm`; seasons (`winter`) and times of day (`dawn`, `morning`, `noon`, `afternoon`, `evening`, `night`, `midnight`).
+- **Approximate:** `about`, `around`, `c.`, `circa`, `sometime` or `~` marks a time as approximate. It is placed as if exact, and shown as approximate.
+- **Relative:** `three days after the landing`, `a year and a day before [[the-crash|The Crash]]`, `the morning after the landing`, `after the landing, at dusk`. The anchor is an event in the timeline note or a scene, by link or by name: the same name, else one that starts with it, else the only one with those words in it. Counting from a time keeps only what it counts in: three days after an evening is a day, not an evening. Real dates count by the real calendar.
+- **Counted from what comes before:** `a year later`, `about 40 years earlier`, `the next day`, `the following morning`, `later that day`, `the same day`. A scene counts from the scene told before it in its book, and an event from the event above it.
+- **Carried on from what comes before:** a time that leaves out its larger units takes them from the same place, so a scene of `Day 4` after one of `Year 3, day 2` is in Year 3. Give a book's first scene its full time.
+
+Anything story-time can't read (`long ago`), or that counts from something it can't find, stays off the timeline and is listed with the reason, so the writer can give it a time. Times are compared unit by unit: a time that says less comes first (`Day 2` before `Day 2, evening`), and things at the same time keep the order of the timeline note, then the books and their contents. The timeline is drawn in order, not to scale.
 
 ## Scratchpads and the ideas file
 

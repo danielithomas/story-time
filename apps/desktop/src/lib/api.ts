@@ -31,6 +31,7 @@ import type {
   ScenePlace,
   SceneSpot,
   SettingsInfo,
+  TimelineView,
   TodayInfo,
   VaultInfo,
   WaitingNote,
@@ -131,6 +132,7 @@ export const api = {
   bookProgress: (slug: string, book: string | null, days: number) =>
     invoke<BookProgress>("book_progress", { slug, book, days }),
   checkProject: (slug: string) => invoke<CheckReport>("check_project", { slug }),
+  bookTimeline: (slug: string, book: string | null) => invoke<TimelineView>("book_timeline", { slug, book }),
   compileBook: (slug: string, book: string | null, format: string) =>
     invoke<CompileResult>("compile_book", { slug, book, format }),
   listIdeas: () => invoke<Idea[]>("list_ideas"),

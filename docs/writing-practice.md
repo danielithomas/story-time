@@ -16,7 +16,7 @@ A bible holds the facts the story must stay consistent with. Keep it lean: it se
 - **Places.** Sensory detail (sight, sound, smell, touch, taste) makes a place feel real. Many writers treat an important place as almost a character.
 - **World.** Brandon Sanderson's *Second Law*: limitations are more interesting than powers. For science fiction this is the core of a world note. What does the technology or the magic *cost*, and what can it *not* do?
 - **Style sheet.** Copy editors keep a sheet of spellings, capitalisation and invented terms: is it *jump drive* or *Jump Drive*, *Mara* or *Marra*? Science fiction invents a lot of vocabulary, so this pays off quickly. In story-time the world bible is the sheet: each note's name and aliases are the spellings, and `check` flags words in the scenes a typo or a capital away from them (*Marra* for *Mara*, *Mckay* for *McKay*). A variant that's meant, such as a nickname, goes in the note's aliases.
-- **Chronology.** The order events *happen* in the world often differs from the order they are *told*. A book's contents and flow hold the telling order; the world's timeline note, and each scene's `when`, hold the order things happened in.
+- **Chronology.** The order events *happen* in the world often differs from the order they are *told*. A book's contents and flow hold the telling order; the world's timeline note, and each scene's `when`, hold the order things happened in. Story Time reads those times as you write them, with no calendar to set up, and shows the two orders side by side, so a flashback is a choice rather than an accident: `story-time timeline`, and the Timeline view, where a line joins each scene's place in the telling to its place in time.
 
 **story-time:** templates for each kind of note prompt for these (how characters look, speak and what drives them; how a place feels; how the world works). `aliases` record nicknames. `check` reports both directions of drift: names linked in the story with no bible note yet, and bible notes that never reach the page.
 
@@ -78,4 +78,4 @@ Story Time is for a human to write in. Writers use AI tools for many things, and
 Ordered roughly by value for effort:
 
 1. **Desktop app, next steps.** Test the Windows and macOS installers (#13).
-2. **Chronology.** Read each scene's `when` and the timeline note, and show story time against telling order (#21).
+2. **The world timeline.** Draw a world's whole timeline, zooming from years down to times of day, in lanes by book, point of view or location, with each book as a band and characters' ages from the births and deaths in the timeline note (#21).

@@ -1,6 +1,6 @@
-//! `--json`: what `stats`, `outline`, `today`, `history`, `check`, `ideas`, `notes`, `search` and
-//! `show` report, as JSON for
-//! scripts and other programs (Obsidian's Shell Commands plugin, n8n, a dashboard). Keys are
+//! `--json`: what `stats`, `outline`, `timeline`, `today`, `history`, `check`, `ideas`, `notes`,
+//! `search` and `show` report, as JSON for scripts and other programs (Obsidian's Shell Commands
+//! plugin, n8n, a dashboard). Keys are
 //! snake_case and stay stable; a value that isn't set is `null`. Paths are relative to the
 //! bookshelf, and links in properties (a scene's point of view, say) are given as the names they
 //! show.
@@ -15,6 +15,7 @@ use story_time_core::ideas::IdeaEntry;
 use story_time_core::note::{Note, PropertyValue};
 use story_time_core::scratchpad::Scratchpad;
 use story_time_core::search::{Found, Listed};
+use story_time_core::timeline;
 use story_time_core::vault::Measured;
 use story_time_core::words::plain_text;
 use story_time_core::{Book, Form, Project, Scene, Vault};
@@ -313,6 +314,152 @@ pub fn outline(vault: &Vault, project: &Project, book: &Book, contents: &Content
         title: book.title(),
         parts,
         unplaced,
+    }
+}
+
+/// `timeline`: a world's events and scenes in the order they happen, and what can't be placed.
+#[derive(Serialize)]
+pub struct Timeline {
+    project: ProjectRef,
+    /// The book whose scenes are shown, when one was asked for; otherwise every book's.
+    book: Option<String>,
+    /// The timeline note, which holds the events.
+    note: String,
+    /// The units the times are written in, largest first.
+    units: Vec<TimeUnit>,
+    placed: Vec<PlacedEntry>,
+    undated: Vec<UndatedEntry>,
+}
+
+#[derive(Serialize)]
+pub struct TimeUnit {
+    key: String,
+    label: String,
+}
+
+#[derive(Serialize)]
+pub struct TimelineEntry {
+    /// `event` (a line of the timeline note) or `scene`.
+    kind: &'static str,
+    /// The scene's name, or what happened, as the line says it.
+    name: String,
+    /// The scene, or the timeline note.
+    path: String,
+    book: Option<String>,
+    book_title: Option<String>,
+    /// The scene's place in its book's reading order, from 1; `null` if the contents don't list it.
+    told: Option<usize>,
+    chapter: Option<String>,
+    pov: Option<String>,
+    location: Option<String>,
+    /// When it happens, as written.
+    when: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct UnitValue {
+    unit: String,
+    value: i64,
+}
+
+#[derive(Serialize)]
+pub struct PlacedEntry {
+    #[serde(flatten)]
+    entry: TimelineEntry,
+    /// When it happens, as story-time reads it.
+    at: String,
+    approximate: bool,
+    /// Whether the scene happens before the one told just before it in its book.
+    back: bool,
+    /// The time's value in each unit it gives, largest first.
+    time: Vec<UnitValue>,
+}
+
+#[derive(Serialize)]
+pub struct UndatedEntry {
+    #[serde(flatten)]
+    entry: TimelineEntry,
+    reason: String,
+}
+
+fn timeline_entry(vault: &Vault, note: &str, entry: &timeline::Entry) -> TimelineEntry {
+    let mut out = TimelineEntry {
+        kind: "event",
+        name: String::new(),
+        path: note.to_string(),
+        book: None,
+        book_title: None,
+        told: None,
+        chapter: None,
+        pov: None,
+        location: None,
+        when: entry.when.clone(),
+    };
+    match &entry.what {
+        timeline::What::Event { text } => out.name = text.clone(),
+        timeline::What::Scene(scene) => {
+            out.kind = "scene";
+            out.name = scene.name.clone();
+            out.path = relative(vault, &scene.path);
+            out.book = Some(scene.book.clone());
+            out.book_title = Some(scene.book_title.clone());
+            out.told = scene.told.as_ref().map(|told| told.position);
+            out.chapter = scene.told.as_ref().map(|told| told.chapter.clone());
+            out.pov = scene.pov.clone();
+            out.location = scene.location.clone();
+        }
+    }
+    out
+}
+
+pub fn timeline(
+    vault: &Vault,
+    project: &Project,
+    book: Option<&Book>,
+    timeline: &timeline::Timeline,
+) -> Timeline {
+    let note = relative(vault, &project.timeline_path());
+    Timeline {
+        project: project_ref(project),
+        book: book.map(|book| book.slug.clone()),
+        units: timeline
+            .units
+            .iter()
+            .map(|unit| TimeUnit {
+                key: unit.key.clone(),
+                label: unit.label.clone(),
+            })
+            .collect(),
+        placed: timeline
+            .placed
+            .iter()
+            .map(|placed| PlacedEntry {
+                entry: timeline_entry(vault, &note, &placed.entry),
+                at: placed.at.clone(),
+                approximate: placed.time.approximate,
+                back: placed.back,
+                time: timeline
+                    .units
+                    .iter()
+                    .zip(&placed.time.values)
+                    .filter_map(|(unit, value)| {
+                        value.map(|value| UnitValue {
+                            unit: unit.key.clone(),
+                            value,
+                        })
+                    })
+                    .collect(),
+            })
+            .collect(),
+        undated: timeline
+            .undated
+            .iter()
+            .map(|undated| UndatedEntry {
+                entry: timeline_entry(vault, &note, &undated.entry),
+                reason: undated.reason.clone(),
+            })
+            .collect(),
+        note,
     }
 }
 

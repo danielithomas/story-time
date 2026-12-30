@@ -19,8 +19,10 @@ use story_time_core::scaffold::{self, NewBook, NewProject, NewResearch, Step};
 use story_time_core::scratchpad::{self, Scratchpad};
 use story_time_core::search;
 use story_time_core::sync;
+use story_time_core::timeline;
 use story_time_core::upgrade;
 use story_time_core::vault::{Measured, canonical};
+use story_time_core::words::plain_text;
 use story_time_core::{Book, Form, NoteKind, Scene, Vault};
 
 use crate::json;
@@ -510,6 +512,140 @@ pub fn outline(
         }
         println!();
     }
+    Ok(())
+}
+
+pub fn timeline(
+    vault: &Vault,
+    cwd: &Path,
+    project: Option<&str>,
+    book: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    if json {
+        return json::print(&reports::timeline(vault, cwd, project, book)?);
+    }
+    let project = vault.find_project(project, cwd)?;
+    let book = book
+        .map(|book| project.find_book(Some(book), cwd))
+        .transpose()?;
+    let mut world = timeline::timeline(&project)?;
+    if let Some(book) = &book {
+        world.keep_book(&book.slug);
+    }
+    let several_books = book.is_none() && project.books()?.len() > 1;
+    let title = book
+        .as_ref()
+        .map_or_else(|| project.title(), |book| book.title());
+    println!("\n  {title}: in the order things happen\n");
+    if world.placed.is_empty() && world.undated.is_empty() {
+        println!("  No scenes or events yet.");
+        return Ok(());
+    }
+    let shorten = |text: &str| {
+        let text = plain_text(text);
+        if text.chars().count() > 60 {
+            format!("{}…", text.chars().take(59).collect::<String>().trim_end())
+        } else {
+            text
+        }
+    };
+    let name = |what: &timeline::What| match what {
+        timeline::What::Event { text } => shorten(text),
+        timeline::What::Scene(scene) => scene.name.clone(),
+    };
+    let told = |what: &timeline::What| match what {
+        timeline::What::Event { .. } => "(timeline)".to_string(),
+        timeline::What::Scene(scene) => match (&scene.told, several_books) {
+            (None, _) => "not in the contents".to_string(),
+            (Some(told), true) => format!("{} {}", scene.book_title, told.position),
+            (Some(told), false) => format!("{} · {}", told.position, told.chapter),
+        },
+    };
+    if world.placed.is_empty() {
+        println!("  Nothing has a time yet.");
+    } else {
+        let mut table = Table::new(&[
+            ("When", Align::Left),
+            ("What", Align::Left),
+            ("Told", Align::Left),
+        ]);
+        for placed in &world.placed {
+            let mut what = name(&placed.entry.what);
+            if let timeline::What::Scene(_) = &placed.entry.what
+                && let Some(when) = &placed.entry.when
+                && !when.eq_ignore_ascii_case(&placed.at)
+            {
+                what = format!("{what} (\"{}\")", shorten(when));
+            }
+            let at = if placed.time.approximate {
+                format!("~{}", placed.at)
+            } else {
+                placed.at.clone()
+            };
+            table.row(vec![at, what, told(&placed.entry.what)]);
+        }
+        table.print(2);
+    }
+
+    // Where a book's telling goes back in time.
+    let mut back = Vec::new();
+    for placed in world.placed.iter().filter(|placed| placed.back) {
+        let timeline::What::Scene(scene) = &placed.entry.what else {
+            continue;
+        };
+        let Some(told) = &scene.told else { continue };
+        let before = world
+            .placed
+            .iter()
+            .filter_map(|other| match &other.entry.what {
+                timeline::What::Scene(other) if other.book == scene.book => {
+                    other.told.as_ref().map(|t| (t.position, other))
+                }
+                _ => None,
+            })
+            .filter(|(position, _)| *position < told.position)
+            .max_by_key(|(position, _)| *position);
+        if let Some((position, other)) = before {
+            let which = if position + 1 == told.position {
+                "told just before it"
+            } else {
+                "the last scene before it with a time"
+            };
+            back.push(format!(
+                "{} (scene {}) happens before {} (scene {position}), {which}.",
+                scene.name, told.position, other.name
+            ));
+        }
+    }
+    if !back.is_empty() {
+        println!("\n  Told out of order");
+        for line in back {
+            for (i, line) in wrap(&line, 72).into_iter().enumerate() {
+                println!("{}{line}", if i == 0 { "    " } else { "      " });
+            }
+        }
+    }
+
+    if !world.undated.is_empty() {
+        println!("\n  Not on the timeline");
+        for undated in &world.undated {
+            let mut what = name(&undated.entry.what);
+            match &undated.entry.what {
+                timeline::What::Event { .. } => what.push_str(" (timeline)"),
+                timeline::What::Scene(_) => {
+                    if let Some(when) = &undated.entry.when {
+                        what = format!("{what} (\"{}\")", shorten(when));
+                    }
+                }
+            }
+            let line = format!("{what}: {}", undated.reason);
+            for (i, line) in wrap(&line, 72).into_iter().enumerate() {
+                println!("{}{line}", if i == 0 { "    " } else { "      " });
+            }
+        }
+    }
+    println!();
     Ok(())
 }
 

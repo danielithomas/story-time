@@ -115,6 +115,16 @@ enum Command {
         #[command(flatten)]
         output: Output,
     },
+    /// The world's scenes and timeline events in the order they happen, with where each scene is
+    /// told, the places the telling goes back in time, and what can't be placed yet.
+    Timeline {
+        project: Option<String>,
+        /// Show only this book's scenes, with the world's events (default: every book's).
+        #[arg(short, long)]
+        book: Option<String>,
+        #[command(flatten)]
+        output: Output,
+    },
     /// Words written today against your daily goal, and your writing streak.
     Today {
         #[command(flatten)]
@@ -407,6 +417,17 @@ fn run(cli: Cli) -> Result<()> {
             book,
             output,
         } => commands::outline(
+            &vault,
+            &cwd,
+            project.as_deref(),
+            book.as_deref(),
+            output.json,
+        ),
+        Command::Timeline {
+            project,
+            book,
+            output,
+        } => commands::timeline(
             &vault,
             &cwd,
             project.as_deref(),

@@ -11,6 +11,7 @@
   import Settings from "./components/Settings.svelte";
   import StatusBar from "./components/StatusBar.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import Timeline from "./components/Timeline.svelte";
   import TopBar from "./components/TopBar.svelte";
   import Welcome from "./components/Welcome.svelte";
   import { app, init, openNewProject } from "./lib/store.svelte";
@@ -51,6 +52,8 @@
         <div class="pane" hidden={app.view !== "write"}><Editor /></div>
         {#if app.view === "board"}
           <Board />
+        {:else if app.view === "timeline"}
+          <Timeline />
         {:else if app.view === "progress"}
           <Progress />
         {:else if app.view === "check"}
