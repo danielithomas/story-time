@@ -165,6 +165,8 @@ Order is written as a Markdown list of links, readable and clickable in any edit
 
 Each top-level item is one event: its time, a colon and a space, then what happened, with any links. story-time reads the time as it reads a `when`. An item without a colon is kept as an event with no time yet. Comments, indented items and the rest of the note are left alone.
 
+An event that opens with a character's birth or death, naming them by link or by any of their names, also gives their age on the timeline: `Mara is born`, `the birth of Mara`, `Mara and Theo die in the fire`, `Theo was killed`. Any other wording is an ordinary event.
+
 **Research** holds what is true in the real world: physics, history, references, gathered from outside sources and used to build or enrich the story. The story may draw on it or knowingly break it. A project's research lives in `<project>/research/`; research useful to several worlds lives in the bookshelf's `research/`. One note per subject, with its `source` (a URL or citation). Agents may add research notes (#23); story-time opens each with a callout saying an agent added it, so the writer knows to check it against its source. Research may also hold files that aren't Markdown, such as PDFs and images, which story-time leaves alone. Large files make a git repository slow to clone, so link to them where you can.
 
 ### Reading times
