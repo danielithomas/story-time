@@ -65,7 +65,7 @@ jobs:
 
             - **Linux:** install the `.deb` (Ubuntu 22.04, Debian 12 or later) with `sudo apt install ./Story.Time_*.deb`. There is also an `.rpm`, and an `.AppImage` that runs on most distributions after `chmod +x`.
             - **Windows:** run the `-setup.exe`, or the `.msi`. If SmartScreen says "Windows protected your PC", choose **More info**, then **Run anyway**.
-            - **macOS:** open the `.dmg` for your Mac (`aarch64` for Apple silicon, `x64` for Intel) and drag Story Time to Applications. If macOS won't open it, choose **Open Anyway** in **System Settings → Privacy & Security**. If it says the app is damaged, run `xattr -dr com.apple.quarantine "/Applications/Story Time.app"` once.
+            - **macOS:** open the `.dmg` for your Mac (`aarch64` for Apple silicon, `x64` for Intel) and drag Story Time to Applications. Open it once, and close the warning that Apple can't check it. Then go to **System Settings → Privacy & Security**, scroll down, choose **Open Anyway**, and then **Open**. After that it opens as usual. If macOS says the app is damaged instead, run `xattr -dr com.apple.quarantine "/Applications/Story Time.app"` in Terminal once.
 
             The `story-time` command is optional: the app does everything it does. To use it, download the `story-time-*` archive for your system, unpack it, and put `story-time` (`story-time.exe` on Windows) in a folder on your PATH, such as `~/.local/bin`.
         run: |
@@ -136,6 +136,14 @@ jobs:
           releaseId: ${{ needs.prepare.outputs.release_id }}
           uploadUpdaterJson: false
           args: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+
+      # The ad-hoc signature isn't from Apple, but without a whole one macOS calls the app damaged.
+      - name: The Mac app's signature is whole
+        if: runner.os == 'macOS'
+        run: |
+          app="target/${{ matrix.target }}/release/bundle/macos/Story Time.app"
+          codesign --display --verbose=2 "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
 
       - name: The story-time command
         shell: bash
