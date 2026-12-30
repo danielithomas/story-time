@@ -31,6 +31,9 @@ import type {
   ScenePlace,
   SceneSpot,
   SettingsInfo,
+  ShelfPlace,
+  StartedInfo,
+  StartingPlaces,
   TimelineView,
   TodayInfo,
   VaultInfo,
@@ -41,9 +44,10 @@ import type {
 export const api = {
   vaultStatus: () => invoke<VaultInfo | null>("vault_status"),
   inspectFolder: (path: string) => invoke<FolderInfo>("inspect_folder", { path }),
-  defaultBookshelfPlace: () => invoke<string>("default_bookshelf_place"),
-  createBookshelf: (place: string, name: string, example: boolean) =>
-    invoke<VaultInfo>("create_bookshelf", { place, name, example }),
+  startingPlaces: () => invoke<StartingPlaces>("starting_places"),
+  folderForBookshelf: (picked: string) => invoke<ShelfPlace>("folder_for_bookshelf", { picked }),
+  startBookshelf: (how: { folder: string; title: string; example: boolean; address: string | null }) =>
+    invoke<StartedInfo>("start_bookshelf", how),
   openVault: (path: string) => invoke<VaultInfo>("open_vault", { path }),
   /** Returns where the backup of the folder as it was is kept. */
   upgradeVault: () => invoke<string>("upgrade_vault"),

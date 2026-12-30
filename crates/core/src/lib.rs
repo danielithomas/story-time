@@ -31,6 +31,7 @@ pub mod scaffold;
 pub mod scratchpad;
 pub mod search;
 pub mod spelling;
+pub mod start;
 pub mod structures;
 pub mod submission;
 pub mod sync;

@@ -5,7 +5,6 @@
   import {
     app,
     chooseBookshelfPlace,
-    chooseVault,
     saveSettings,
     connectSync,
     disconnectSync,
@@ -29,6 +28,7 @@
   onMount(async () => {
     try {
       settings = await api.settings();
+      advanced = settings.keepHistory;
       dailyGoal = settings.dailyGoal;
       author = settings.author;
       contact = settings.contact.join("\n");
@@ -63,6 +63,8 @@
     if (picked) await setBackup(settings.backup, picked);
   }
 
+  /** The git section, open from the start for a bookshelf that uses it. */
+  let advanced = $state(false);
   let turning = $state(false);
   let address = $state("");
   let connecting = $state(false);
@@ -168,7 +170,7 @@
       <p><strong>{app.vault?.name}</strong> <code class="path">{app.vault?.path}</code></p>
       <div class="actions">
         <button class="btn" onclick={() => app.vault && reveal(app.vault.path)}>Show in file manager</button>
-        <button class="btn" onclick={chooseVault}>Open another bookshelf</button>
+        <button class="btn" onclick={() => (app.opening = true)}>Open another bookshelf</button>
         <button class="btn" onclick={() => (app.starting = true)}>Start a new bookshelf</button>
       </div>
     </section>
@@ -202,7 +204,29 @@
     </section>
 
     <section>
-      <h2>History</h2>
+      <h2>Appearance</h2>
+      <label class="field narrow">
+        <span>Colours</span>
+        <select value={app.theme} onchange={(e) => setTheme(e.currentTarget.value as Theme)}>
+          {#each THEMES as theme (theme.key)}
+            <option value={theme.key}>{theme.label}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="field narrow">
+        <span>Typewriter scrolling</span>
+        <select value={app.typewriter} onchange={(e) => setTypewriter(e.currentTarget.value as Typewriter)}>
+          {#each TYPEWRITER as option (option.key)}
+            <option value={option.key}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+      <p class="hint">Keeps the line you're writing in the middle of the window, so your eyes stay in one place.</p>
+    </section>
+
+    <details class="advanced" bind:open={advanced}>
+      <summary><h2>Advanced: history and sync with git</h2></summary>
+      <section>
       <label class="check">
         <input
           type="checkbox"
@@ -256,7 +280,7 @@
           <p class="muted">
             To have this bookshelf on another computer, create an empty private repository with a service such as
             GitHub, GitLab or Codeberg, and paste its address here. Then, on the other computer, choose
-            <strong>Open a bookshelf from another computer</strong> when Story Time starts.
+            <strong>Open my bookshelf</strong> when Story Time starts, then <strong>Advanced</strong>.
           </p>
           <form class="place" onsubmit={connect}>
             <input
@@ -269,28 +293,8 @@
           </form>
         {/if}
       {/if}
-    </section>
-
-    <section>
-      <h2>Appearance</h2>
-      <label class="field narrow">
-        <span>Colours</span>
-        <select value={app.theme} onchange={(e) => setTheme(e.currentTarget.value as Theme)}>
-          {#each THEMES as theme (theme.key)}
-            <option value={theme.key}>{theme.label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="field narrow">
-        <span>Typewriter scrolling</span>
-        <select value={app.typewriter} onchange={(e) => setTypewriter(e.currentTarget.value as Typewriter)}>
-          {#each TYPEWRITER as option (option.key)}
-            <option value={option.key}>{option.label}</option>
-          {/each}
-        </select>
-      </label>
-      <p class="hint">Keeps the line you're writing in the middle of the window, so your eyes stay in one place.</p>
-    </section>
+      </section>
+    </details>
   {/if}
 </div>
 
@@ -326,6 +330,18 @@
   p {
     margin: 0;
     line-height: 1.5;
+  }
+
+  .advanced summary {
+    cursor: pointer;
+  }
+
+  .advanced summary h2 {
+    display: inline;
+  }
+
+  .advanced section {
+    margin-top: 0.6rem;
   }
 
   .fields {

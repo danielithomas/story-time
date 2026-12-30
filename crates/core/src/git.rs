@@ -45,16 +45,19 @@ const SYNCED_FOLDERS: [(&str, &str); 7] = [
 /// its path (`OneDrive`, `OneDrive - Company`, `Dropbox` and so on). A git repository in such a
 /// folder can be damaged when the service and git write to it at once.
 pub fn synced_folder(root: &Path) -> Option<&'static str> {
-    root.components().find_map(|component| {
-        let name = component.as_os_str().to_string_lossy();
-        SYNCED_FOLDERS
-            .iter()
-            .find(|(folder, _)| {
-                name.strip_prefix(folder)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '-']))
-            })
-            .map(|(_, service)| *service)
-    })
+    root.components()
+        .find_map(|component| synced_name(&component.as_os_str().to_string_lossy()))
+}
+
+/// The cloud storage service whose folder goes by `name`, if one does.
+pub(crate) fn synced_name(name: &str) -> Option<&'static str> {
+    SYNCED_FOLDERS
+        .iter()
+        .find(|(folder, _)| {
+            name.strip_prefix(folder)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '-']))
+        })
+        .map(|(_, service)| *service)
 }
 
 /// A commit that recorded changes to the bookshelf.

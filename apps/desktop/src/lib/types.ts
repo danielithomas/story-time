@@ -110,6 +110,35 @@ export interface FolderInfo {
   adds: string[];
 }
 
+/** Somewhere a bookshelf is, or could go. */
+export interface ShelfPlace {
+  /** The cloud storage service that keeps it online, such as OneDrive. */
+  service: string | null;
+  folder: string;
+  /** The folder as the writer would recognise it: `~/Documents/Story-Time`. */
+  shown: string;
+  /** The folder's own name. */
+  name: string;
+}
+
+export interface StartingPlaces {
+  /** Where a new bookshelf can go, the suggested place first. The last is only on this computer. */
+  places: ShelfPlace[];
+  /** The bookshelves already on this computer, other than the one that's open. */
+  bookshelves: ShelfPlace[];
+}
+
+/** How starting a bookshelf went. */
+export interface StartedInfo {
+  vault: VaultInfo;
+  /** The first book, if the writer said what they're writing. */
+  book: CreatedBook | null;
+  /** The git repository already held a bookshelf, which was copied here. */
+  copied: boolean;
+  /** What couldn't be done, in sentences. */
+  problems: string[];
+}
+
 export interface Choice {
   key: string;
   label: string;

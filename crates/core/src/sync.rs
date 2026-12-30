@@ -83,7 +83,7 @@ pub fn connect(vault: &Vault, address: &str) -> Result<Synced> {
         {
             bail!(
                 "that repository already holds a bookshelf. To use it on this computer, choose \
-                 Open a bookshelf from another computer when Story Time starts"
+                 Open another bookshelf in Settings, then Advanced"
             );
         }
         sync(vault)
@@ -370,18 +370,42 @@ pub fn clone(address: &str, parent: &Path) -> Result<PathBuf> {
             folder.display()
         );
     }
+    if !clone_into(address, &folder)? {
+        bail!("there's no bookshelf at that address");
+    }
+    Ok(folder)
+}
+
+/// Copies the bookshelf at `address` to `folder`, which mustn't exist yet. Gives false, leaving
+/// nothing behind, if the repository there holds something else.
+pub(crate) fn clone_into(address: &str, folder: &Path) -> Result<bool> {
+    let parent = folder.parent().context("a folder to copy into")?;
+    if folder.exists() {
+        bail!("{} already exists", folder.display());
+    }
     fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     network(
         address,
         git(parent)
             .args(["clone", "--quiet", "--", address])
-            .arg(&folder),
+            .arg(folder),
     )?;
-    if !folder.join(META_DIR).join(CONFIG_FILE).is_file() {
-        fs::remove_dir_all(&folder).with_context(|| format!("removing {}", folder.display()))?;
-        bail!("there's no bookshelf at that address");
+    let found = folder.join(META_DIR).join(CONFIG_FILE).is_file();
+    if !found {
+        fs::remove_dir_all(folder).with_context(|| format!("removing {}", folder.display()))?;
     }
-    Ok(folder)
+    Ok(found)
+}
+
+/// Whether anything has been shared to the repository at `address`. An error says in plain words
+/// why it can't be reached.
+pub(crate) fn has_history(address: &str) -> Result<bool> {
+    let anywhere = std::env::temp_dir();
+    let heads = network(
+        address,
+        git(&anywhere).args(["ls-remote", "--heads", "--", address]),
+    )?;
+    Ok(!heads.trim().is_empty())
 }
 
 /// The sync address, or why the bookshelf doesn't sync.
