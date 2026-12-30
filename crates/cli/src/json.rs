@@ -832,7 +832,7 @@ pub fn search(vault: &Vault, query: &str, found: &[Found]) -> Search {
             .map(|found| SearchResult {
                 note: note_ref(vault, &found.note),
                 matches: found.matches,
-                excerpts: found.excerpts.clone(),
+                excerpts: found.excerpts.iter().map(|e| e.text.clone()).collect(),
             })
             .collect(),
     }

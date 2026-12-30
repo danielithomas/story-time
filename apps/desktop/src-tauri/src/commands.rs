@@ -1,6 +1,7 @@
 //! The commands the interface calls. Each one opens the vault afresh, so edits to its config
 //! take effect at once, and reports failures as readable messages.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -2584,6 +2585,134 @@ pub async fn ignore_suggestions(
         .collect::<anyhow::Result<Vec<_>>>()
         .or_message()?;
     ignored::ignore(&vault, &project.slug, &suggestions, ignore).or_message()
+}
+
+/// The notes that have every word searched for, best first.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    /// How many there are. Only the first `SEARCH_SHOWN` are given.
+    total: usize,
+    notes: Vec<SearchResult>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    path: String,
+    name: String,
+    /// As in `NoteDoc`, or `ideas` for the ideas file, which has a screen of its own.
+    kind: String,
+    /// The titles of the world and book it belongs to.
+    project: Option<String>,
+    book: Option<String>,
+    matches: usize,
+    excerpts: Vec<SearchExcerpt>,
+}
+
+/// A line with the words in it, in pieces.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchExcerpt {
+    pieces: Vec<SearchPiece>,
+    /// Where in the note's text the first of them is; `None` in a property.
+    spot: Option<SearchSpot>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchPiece {
+    text: String,
+    /// One of the words searched for, rather than what's around them.
+    found: bool,
+}
+
+/// Lines count from 0, and columns in UTF-16 units, as JavaScript counts them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSpot {
+    line: usize,
+    column: usize,
+    length: usize,
+}
+
+/// More than anyone reads through; a longer search needs another word.
+const SEARCH_SHOWN: usize = 100;
+
+fn search_excerpt(excerpt: search::Excerpt) -> SearchExcerpt {
+    let mut pieces = Vec::new();
+    let mut add = |text: &str, found: bool| {
+        if !text.is_empty() {
+            let text = text.to_string();
+            pieces.push(SearchPiece { text, found });
+        }
+    };
+    let mut from = 0;
+    for at in excerpt.found {
+        add(&excerpt.text[from..at.start], false);
+        add(&excerpt.text[at.clone()], true);
+        from = at.end;
+    }
+    add(&excerpt.text[from..], false);
+    SearchExcerpt {
+        pieces,
+        spot: excerpt.spot.map(|spot| SearchSpot {
+            line: spot.line,
+            column: spot.column,
+            length: spot.length,
+        }),
+    }
+}
+
+/// Searches every note on the bookshelf, or in the project `slug`.
+#[tauri::command]
+pub async fn search_notes(
+    query: String,
+    slug: Option<String>,
+    state: State<'_, AppState>,
+) -> CmdResult<SearchResults> {
+    let vault = state.vault()?;
+    let projects = vault.projects().or_message()?;
+    let within = slug
+        .map(|slug| state.project(&slug))
+        .transpose()?
+        .map(|(_, project)| project);
+    let found = search::search(&vault, &query, within.as_ref()).or_message()?;
+    let mut titles: HashMap<(String, String), String> = HashMap::new();
+    let mut book_title = |project: &Project, slug: &str| -> String {
+        let key = (project.slug.clone(), slug.to_string());
+        let title = titles.entry(key).or_insert_with(|| {
+            let book = Book::load(&project.books_dir().join(slug), &project.slug);
+            let book = book.ok().flatten();
+            book.map_or_else(|| slug.to_string(), |book| book.title())
+        });
+        title.clone()
+    };
+    Ok(SearchResults {
+        total: found.len(),
+        notes: found
+            .into_iter()
+            .take(SEARCH_SHOWN)
+            .map(|found| {
+                let placed = found.note.placed;
+                let project = placed.project.as_deref();
+                let project = projects.iter().find(|p| Some(p.slug.as_str()) == project);
+                let kind = match found.note.path == vault.ideas_path() {
+                    true => "ideas",
+                    false => placed.kind,
+                };
+                SearchResult {
+                    path: found.note.path.display().to_string(),
+                    name: found.note.name,
+                    kind: kind.to_string(),
+                    book: project.zip(placed.book).map(|(p, b)| book_title(p, &b)),
+                    project: project.map(Project::title),
+                    matches: found.matches,
+                    excerpts: found.excerpts.into_iter().map(search_excerpt).collect(),
+                }
+            })
+            .collect(),
+    })
 }
 
 #[derive(Serialize)]

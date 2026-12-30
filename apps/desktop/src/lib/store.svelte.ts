@@ -29,6 +29,8 @@ import type {
   ScenePlace,
   SceneRef,
   SceneSpot,
+  SearchResult,
+  SearchSpot,
   SettingsInfo,
   Suggestion,
   TodayInfo,
@@ -105,6 +107,10 @@ export const app = $state({
   },
   /** The open note's two versions, compared, with what to keep from each. */
   compare: null as Comparing | null,
+  /** The search window: what was last searched for, and whether only in the open world. */
+  search: { open: false, query: "", world: false },
+  /** Where in the open note the editor should go, for words just searched for. */
+  goTo: null as SearchSpot | null,
 });
 
 export interface Comparing {
@@ -288,6 +294,26 @@ export async function openInProject(path: string) {
   } catch (error) {
     toastError(error);
   }
+}
+
+/** Opens a note that was searched for, at the words found in it. The ideas file has a screen of its own. */
+export async function openFound(note: SearchResult, spot: SearchSpot | null) {
+  if (note.kind === "ideas") {
+    app.view = "ideas";
+    return;
+  }
+  await openInProject(note.path);
+  if (app.doc?.path !== note.path || !spot) return;
+  closeCompare();
+  app.goTo = spot;
+}
+
+/** Opens the search window, looking for the words selected in the note, if there are any. */
+export function openSearch() {
+  if (!app.vault || app.vault.needsUpgrade || document.querySelector("[aria-modal='true']")) return;
+  const selected = window.getSelection()?.toString().trim() ?? "";
+  if (selected && selected.length <= 80 && !selected.includes("\n")) app.search.query = selected;
+  app.search.open = true;
 }
 
 /** Settles the open note's two versions: the other computer's, or this one. */
@@ -1230,7 +1256,13 @@ function onKey(event: KeyboardEvent) {
   if (mod && event.key.toLowerCase() === "s") {
     event.preventDefault();
     void save();
-  } else if (event.key === "F11" || (mod && event.shiftKey && event.key.toLowerCase() === "f")) {
+  } else if (mod && event.shiftKey && event.key.toLowerCase() === "f") {
+    event.preventDefault();
+    openSearch();
+  } else if (app.search.open) {
+    // The rest are for what's behind the search window.
+    return;
+  } else if (event.key === "F11") {
     event.preventDefault();
     void toggleFocus();
   } else if (event.key === "Escape" && app.focus && !document.querySelector(".cm-panel")) {

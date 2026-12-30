@@ -8,6 +8,7 @@
   import Inspector from "./components/Inspector.svelte";
   import NewProject from "./components/NewProject.svelte";
   import Progress from "./components/Progress.svelte";
+  import Search from "./components/Search.svelte";
   import Settings from "./components/Settings.svelte";
   import StatusBar from "./components/StatusBar.svelte";
   import Toasts from "./components/Toasts.svelte";
@@ -68,6 +69,9 @@
   </div>
   {#if app.newProject}
     <NewProject />
+  {/if}
+  {#if app.search.open}
+    <Search />
   {/if}
 {/if}
 <Toasts />

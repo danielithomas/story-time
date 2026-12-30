@@ -18,6 +18,7 @@ import {
   openNewProject,
   openNote,
   openInProject,
+  openSearch,
   toggleFocus,
   VIEWS,
   type View,
@@ -178,6 +179,15 @@ async function snapshotTour(dir: string) {
       },
     ],
     ["ideas", () => (app.view = "ideas")],
+    [
+      "search",
+      () => {
+        openSearch();
+        app.search.query = "contents";
+      },
+    ],
+    // The first line found in a note, which the editor goes to and marks.
+    ["search-found", () => document.querySelector<HTMLElement>("[aria-label='Search'] .line")?.click()],
     ["export", () => document.querySelector(".top .right details")?.setAttribute("open", "")],
     ["exported", () => document.querySelector<HTMLElement>(".top .right .menu-items button")?.click()],
     ["settings", () => (app.view = "settings")],

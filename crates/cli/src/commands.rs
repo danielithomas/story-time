@@ -1184,7 +1184,7 @@ pub fn search(
             vault.display(&hit.note.path)
         );
         for excerpt in &hit.excerpts {
-            println!("    {excerpt}");
+            println!("    {}", excerpt.text);
         }
     }
     println!("\n  {}", plural(found.len() as u64, "note", "notes"));

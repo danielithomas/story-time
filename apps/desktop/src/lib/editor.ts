@@ -4,8 +4,8 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Range, type Transaction } from "@codemirror/state";
+import { search, SearchQuery, searchKeymap, setSearchQuery } from "@codemirror/search";
+import { Compartment, EditorState, type Range, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -64,6 +64,23 @@ const marks = ViewPlugin.fromClass(
 );
 
 /**
+ * Marks the words a search opened the note at, until the writer types or moves the cursor. They aren't selected, as
+ * then the first key pressed would replace them.
+ */
+const markFound = StateEffect.define<{ from: number; to: number }>();
+const found = Decoration.mark({ class: "st-found" });
+const foundWords = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(markFound)) return Decoration.set(found.range(effect.value.from, effect.value.to));
+    }
+    return tr.docChanged || tr.selection ? Decoration.none : marks;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/**
  * Typewriter scrolling: whatever moves the caret from the keyboard (typing, deleting, undoing, moving the cursor)
  * also scrolls its line to the middle of the window, so the eyes stay in one place. Clicks and drags with the mouse
  * don't, so the text never jumps under the pointer. The scroll rides along with the change itself.
@@ -104,6 +121,7 @@ const theme = EditorView.theme({
     fontWeight: "normal",
   },
   ".st-link": { color: "var(--accent)" },
+  ".st-found": { backgroundColor: "var(--selection)", outline: "1px solid var(--accent)", borderRadius: "2px" },
   ".cm-panels": { backgroundColor: "var(--panel)", color: "var(--text)", fontFamily: "var(--sans)" },
   ".cm-panels-top": { borderBottom: "1px solid var(--line)" },
   ".cm-searchMatch": { backgroundColor: "var(--selection)" },
@@ -116,6 +134,11 @@ export interface ProseEditor {
   /** Turns typewriter scrolling on or off. */
   setTypewriter(on: boolean): void;
   focus(): void;
+  /**
+   * Puts the cursor after the words at `line` (from 0) and `column`, marks them and brings them to the middle of the
+   * window. F3 goes on to the next place they appear.
+   */
+  goTo(spot: { line: number; column: number; length: number }): void;
   destroy(): void;
 }
 
@@ -130,6 +153,7 @@ export function createEditor(parent: HTMLElement, onChange: (text: string) => vo
     markdown({ base: markdownLanguage }),
     syntaxHighlighting(prose),
     marks,
+    foundWords,
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
     placeholder("Begin here…"),
@@ -151,6 +175,20 @@ export function createEditor(parent: HTMLElement, onChange: (text: string) => vo
       if (on) requestAnimationFrame(centre);
     },
     focus() {
+      view.focus();
+    },
+    goTo({ line, column, length }) {
+      const { doc } = view.state;
+      if (line >= doc.lines) return;
+      const { from: start, to: end } = doc.line(line + 1);
+      const from = Math.min(start + column, end);
+      const to = Math.min(from + length, end);
+      const effects: StateEffect<unknown>[] = [EditorView.scrollIntoView(from, { y: "center" })];
+      if (to > from) {
+        const words = new SearchQuery({ search: doc.sliceString(from, to), literal: true });
+        effects.push(markFound.of({ from, to }), setSearchQuery.of(words));
+      }
+      view.dispatch({ selection: { anchor: to }, effects });
       view.focus();
     },
     destroy() {

@@ -81,6 +81,7 @@ fn main() {
             commands::book_progress,
             commands::check_project,
             commands::ignore_suggestions,
+            commands::search_notes,
             commands::book_timeline,
             commands::world_timeline,
             commands::compile_book,
