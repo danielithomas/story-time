@@ -79,6 +79,42 @@ enum Command {
         #[arg(long, value_name = "IDEA", conflicts_with = "in_project")]
         from_idea: Option<Option<String>>,
     },
+    /// Make a book from writing you already have in a Word document (.docx), split into chapters
+    /// and scenes by its headings, scene breaks, blank lines or page breaks. Look at the split
+    /// first with --dry-run. The document is never changed, and its words don't count as written
+    /// today.
+    Import {
+        /// The Word document.
+        file: PathBuf,
+        /// The book's title (default: the document's own).
+        #[arg(long)]
+        title: Option<String>,
+        /// Name the new project's world, if it isn't the book's title.
+        #[arg(long, conflicts_with = "in_project")]
+        world: Option<String>,
+        /// Add the book to this existing project (slug or title) instead of starting a new one.
+        #[arg(long = "in", value_name = "PROJECT")]
+        in_project: Option<String>,
+        /// The kind of book (default: a novel if it has chapters, or else by its length).
+        #[arg(long, value_parser = form_values())]
+        form: Option<String>,
+        /// Target length in words. Defaults to a typical length for the form.
+        #[arg(long)]
+        target: Option<u64>,
+        /// How to lay out the story flow note.
+        #[arg(long, default_value = "three-act", value_parser = structure_values())]
+        structure: String,
+        /// Change what a kind of line does, as in `--as heading-1=part`. --dry-run lists the kinds
+        /// the document has. Each can be a part, chapter, scene or text.
+        #[arg(long = "as", value_name = "KIND=ROLE")]
+        roles: Vec<String>,
+        /// Treat what stands before the first chapter as the start of the book, not a title page.
+        #[arg(long)]
+        no_title_page: bool,
+        /// Show the split without making anything.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Add a scene to a book, or a character, location or world note to a project's world bible.
     Add {
         #[arg(value_parser = kind_values())]
@@ -378,6 +414,30 @@ fn run(cli: Cli) -> Result<()> {
                 Some(project) => commands::new_book(&vault, &cwd, &project, &book, now),
                 None => commands::new(&vault, world.as_deref(), &book, from_idea, now),
             }
+        }
+        Command::Import {
+            file,
+            title,
+            world,
+            in_project,
+            form,
+            target,
+            structure,
+            roles,
+            no_title_page,
+            dry_run,
+        } => {
+            let wanted = commands::Wanted {
+                title: title.as_deref(),
+                world: world.as_deref(),
+                project: in_project.as_deref(),
+                form: form.map(|form| Form::from_key(&form).expect("validated form")),
+                target,
+                structure: story_time_core::structures::find(&structure)
+                    .expect("validated structure"),
+            };
+            let choices = commands::import_choices(&roles, no_title_page)?;
+            commands::import(&vault, &cwd, &file, &choices, &wanted, dry_run, now)
         }
         Command::Add {
             kind,

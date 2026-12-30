@@ -59,6 +59,8 @@ fn main() {
             commands::count_words,
             commands::create_project,
             commands::create_book,
+            commands::read_word,
+            commands::import_word,
             commands::add_note,
             commands::add_scene,
             commands::move_scene,

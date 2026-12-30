@@ -13,7 +13,7 @@ Story Time is for a human to write in. You can help around the writing, but not 
 - **Add research**: something true in the real world, with the source it came from.
 - **Find and read** what's on the bookshelf, and report outlines, word counts, `check` results and ideas.
 
-Use only the `story-time` commands below. Don't create, edit, move, rename or delete any file on the bookshelf yourself, and don't run its other commands (`new`, `add`, `rename`, `compile`, `idea`, `sync`, `upgrade` and so on). If the writer wants the story changed, say what you would change in your reply and leave the change to them.
+Use only the `story-time` commands below. Don't create, edit, move, rename or delete any file on the bookshelf yourself, and don't run its other commands (`new`, `import`, `add`, `rename`, `compile`, `idea`, `sync`, `upgrade` and so on). If the writer wants the story changed, say what you would change in your reply and leave the change to them.
 
 ## The bookshelf
 

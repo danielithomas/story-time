@@ -18,6 +18,8 @@ getrandom = "0.4"
 # Reading Markdown, for Word documents.
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
+# Reading Word documents, which are XML.
+roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 # Dropbox says where its folder is in a JSON file.
 serde_json = "1"

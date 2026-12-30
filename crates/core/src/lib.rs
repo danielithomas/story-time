@@ -27,6 +27,7 @@ mod home;
 pub mod ideas;
 pub mod ids;
 pub mod ignored;
+pub mod import;
 pub mod links;
 pub mod note;
 pub mod project;
@@ -48,6 +49,7 @@ pub mod upgrade;
 pub mod vault;
 pub mod versions;
 pub mod when;
+pub mod word;
 pub mod words;
 
 pub use project::{Book, Form, NoteKind, Project, Scene};

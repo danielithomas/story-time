@@ -500,6 +500,53 @@ pub fn add_scene(
     new.created(vault)
 }
 
+/// A scene written elsewhere, to add to a book.
+pub(crate) struct WrittenScene<'a> {
+    pub name: &'a str,
+    /// Its text in Markdown.
+    pub text: &'a str,
+}
+
+/// Adds scenes that are already written to `book`, as drafts, and returns their paths. Their names
+/// must be the book's own. Listing them in its contents is left to the caller.
+pub(crate) fn add_written_scenes(
+    vault: &Vault,
+    project: &Project,
+    book: &Book,
+    scenes: &[WrittenScene],
+    today: NaiveDate,
+) -> Result<Vec<PathBuf>> {
+    let template = templates::for_kind(NoteKind::Scene).load(vault)?;
+    let mut taken = project_stems(project, Some(book))?;
+    let (project_title, book_title) = (project.title(), book.title());
+    let date = today.format("%Y-%m-%d").to_string();
+    let mut paths = Vec::new();
+    for scene in scenes {
+        let slug = match slugify(scene.name) {
+            slug if slug.is_empty() => NoteKind::Scene.key().to_string(),
+            slug => slug,
+        };
+        let slug = unique_slug(&slug, |candidate| taken.contains(candidate));
+        let path = book.scenes_dir().join(format!("{slug}.md"));
+        taken.insert(slug);
+        let vars = [
+            ("title", scene.name),
+            ("project", project_title.as_str()),
+            ("book", book_title.as_str()),
+            ("date", date.as_str()),
+        ];
+        let note = render(&template, &vars);
+        let note = replace_body(&note, &format!("# {}\n\n{}\n", scene.name, scene.text));
+        let note = set_properties(
+            &note,
+            &[("status", PropertyValue::Text("draft".to_string()))],
+        );
+        write_new(&path, &with_first_alias(&path, &note, scene.name))?;
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
 /// Adds a scrap to a scratchpad: the project's, or with `None` the vault's. It is named by the time
 /// of capture (`2026-11-05-2109.md`, or `2026-11-05-2109-2.md` if the vault already has one),
 /// takes its properties from the template, with `source` set when given, and holds `text` exactly

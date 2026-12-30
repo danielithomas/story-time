@@ -5,6 +5,7 @@
     app,
     chooseBookshelfPlace,
     chooseVault,
+    chooseWord,
     cloneBookshelf,
     openFolder,
     setUpPendingFolder,
@@ -20,6 +21,7 @@
   let upgrading = $state(false);
   let title = $state("");
   let example = $state(true);
+  let inWord = $state(false);
   let busy = $state(false);
   let error = $state("");
   let address = $state("");
@@ -88,8 +90,14 @@
     }
   }
 
-  const start = () =>
-    startBookshelf({ folder: places[chosen].folder, title, example, address: address.trim() || null });
+  /** A book already begun in Word is made from the document, once there's a bookshelf to put it on. */
+  async function start() {
+    const begun = title;
+    const how = { folder: places[chosen].folder, title: inWord ? "" : title, example, address: address.trim() || null };
+    const wantsWord = inWord;
+    const started = await startBookshelf(how);
+    if (started && wantsWord) await chooseWord(begun);
+  }
 
   /** Copies the bookshelf beside where a new one would go, named after its repository. */
   const copy = () => cloneBookshelf(address, places[here].folder.replace(/[\\/][^\\/]*$/, ""));
@@ -142,6 +150,10 @@
           <input class="title" bind:value={title} use:focus placeholder="A working title" />
         </label>
         <p class="hint">You can change it later, or leave it empty if you don't know yet.</p>
+        <label class="check">
+          <input type="checkbox" bind:checked={inWord} />
+          <span>I've already begun it in Word. Bring in the document next.</span>
+        </label>
 
         <fieldset>
           <legend>Where should your writing live?</legend>

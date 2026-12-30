@@ -1,7 +1,7 @@
 //! The commands the interface calls. Each one opens the vault afresh, so edits to its config
 //! take effect at once, and reports failures as readable messages.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,6 +21,7 @@ use story_time_core::git;
 use story_time_core::history::History;
 use story_time_core::ideas;
 use story_time_core::ignored::{self, Kind, Suggestion};
+use story_time_core::import::{self, NewImport, Plan, Role};
 use story_time_core::links::LinkIndex;
 use story_time_core::note::{self, Note, PropertyValue, Saved};
 use story_time_core::project::{BOOK_STATUSES, SCENE_STATUSES};
@@ -1475,6 +1476,198 @@ pub async fn create_book(
     let book = scaffold::start_book(&vault, &project, &spec, now).or_message()?;
     let scene = start::first_scene(&vault, &project, &book, now).or_message()?;
     Ok(created_book(&project, &book, &scene))
+}
+
+/// What the writer has changed about how a Word document splits (`import::Choices`). Lines and
+/// scenes go by their place in the document.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportChoices {
+    /// Roles, by kind of line and by single line.
+    kinds: HashMap<String, String>,
+    lines: HashMap<usize, String>,
+    titles: HashMap<usize, String>,
+    names: HashMap<usize, String>,
+    leave: HashSet<usize>,
+    no_title_page: bool,
+}
+
+impl ImportChoices {
+    fn read(self) -> CmdResult<import::Choices> {
+        let role = |key: &str| Role::from_key(key).ok_or_else(|| format!("unknown role \"{key}\""));
+        let kind = |key: &str| {
+            import::Kind::from_key(key).ok_or_else(|| format!("unknown kind \"{key}\""))
+        };
+        let mut choices = import::Choices {
+            titles: self.titles,
+            names: self.names,
+            leave: self.leave,
+            no_title_page: self.no_title_page,
+            ..import::Choices::default()
+        };
+        for (key, chosen) in &self.kinds {
+            choices.kinds.insert(kind(key)?, role(chosen)?);
+        }
+        for (at, chosen) in &self.lines {
+            choices.lines.insert(*at, role(chosen)?);
+        }
+        Ok(choices)
+    }
+}
+
+/// How a Word document would split into a book.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPlan {
+    file: String,
+    title: String,
+    form: &'static str,
+    words: usize,
+    scenes: usize,
+    kinds: Vec<ImportKind>,
+    title_page: Option<ImportScene>,
+    parts: Vec<ImportPart>,
+    /// What didn't come across as it was, a sentence for each.
+    notes: Vec<String>,
+    hash: String,
+}
+
+/// A kind of line that divides the document, or could.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportKind {
+    key: String,
+    label: String,
+    role: &'static str,
+    roles: Vec<&'static str>,
+    count: usize,
+    examples: Vec<String>,
+}
+
+/// The line a chapter or scene starts at.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportLine {
+    at: usize,
+    roles: Vec<&'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPart {
+    start: Option<ImportLine>,
+    title: Option<String>,
+    chapters: Vec<ImportChapter>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportChapter {
+    start: Option<ImportLine>,
+    title: Option<String>,
+    number: Option<usize>,
+    scenes: Vec<ImportScene>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportScene {
+    at: usize,
+    start: Option<ImportLine>,
+    name: String,
+    opening: String,
+    words: usize,
+    wanted: bool,
+}
+
+fn role_keys(kind: import::Kind) -> Vec<&'static str> {
+    kind.roles().iter().map(|role| role.key()).collect()
+}
+
+fn import_line(at: usize, kind: import::Kind) -> ImportLine {
+    ImportLine {
+        at,
+        roles: role_keys(kind),
+    }
+}
+
+fn import_scene(scene: &import::Scene) -> ImportScene {
+    ImportScene {
+        at: scene.at,
+        start: scene.start.map(|(at, kind)| import_line(at, kind)),
+        name: scene.name.clone(),
+        opening: scene.opening.clone(),
+        words: scene.words,
+        wanted: scene.wanted,
+    }
+}
+
+/// Reads a Word document and works out how it would split, without making anything.
+#[tauri::command]
+pub async fn read_word(path: PathBuf, choices: ImportChoices) -> CmdResult<ImportPlan> {
+    let plan = Plan::of(&path, &choices.read()?).or_message()?;
+    let name = path.file_name().unwrap_or_default();
+    let chapter = |chapter: &import::Chapter| ImportChapter {
+        start: chapter.start.map(|(at, kind)| import_line(at, kind)),
+        title: chapter.title.clone(),
+        number: chapter.number,
+        scenes: chapter.scenes.iter().map(import_scene).collect(),
+    };
+    let part = |part: &import::Part| ImportPart {
+        start: part.start.map(|(at, kind)| import_line(at, kind)),
+        title: part.title.clone(),
+        chapters: part.chapters.iter().map(chapter).collect(),
+    };
+    let kind = |divider: &import::Divider| ImportKind {
+        key: divider.kind.key(),
+        label: divider.kind.label(),
+        role: divider.role.key(),
+        roles: role_keys(divider.kind),
+        count: divider.count,
+        examples: divider.examples.clone(),
+    };
+    Ok(ImportPlan {
+        file: name.to_string_lossy().into_owned(),
+        form: plan.form().key(),
+        words: plan.words,
+        scenes: plan.scenes().filter(|scene| scene.wanted).count(),
+        kinds: plan.kinds.iter().map(kind).collect(),
+        title_page: plan.title_page.as_ref().map(import_scene),
+        parts: plan.parts.iter().map(part).collect(),
+        notes: plan.notes(),
+        title: plan.title,
+        hash: plan.hash,
+    })
+}
+
+/// Makes a book from a Word document, split as `read_word` last showed: in the project `slug`, or
+/// in a new one for `world`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn import_word(
+    path: PathBuf,
+    hash: String,
+    choices: ImportChoices,
+    title: String,
+    slug: Option<String>,
+    world: Option<String>,
+    form: String,
+    target: Option<u64>,
+    state: State<'_, AppState>,
+) -> CmdResult<CreatedBook> {
+    let vault = state.vault()?;
+    let project = slug.map(|slug| state.project(&slug)).transpose()?;
+    let new = NewImport {
+        title: title.trim(),
+        project: project.as_ref().map(|(_, project)| project),
+        world: world.as_deref().filter(|world| !world.trim().is_empty()),
+        form: Form::from_key(&form).ok_or_else(|| format!("unknown form \"{form}\""))?,
+        target,
+        structure: &structures::THREE_ACT,
+    };
+    let now = Local::now().naive_local();
+    let made = import::import(&vault, &path, &hash, &choices.read()?, &new, now).or_message()?;
+    Ok(created_book(&made.project, &made.book, &made.scene))
 }
 
 #[derive(Serialize)]

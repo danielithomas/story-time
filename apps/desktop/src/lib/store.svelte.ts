@@ -17,6 +17,8 @@ import type {
   Choices,
   Compared,
   FolderInfo,
+  ImportChoices,
+  ImportPlan,
   MissingNote,
   NoteDoc,
   NoteRef,
@@ -96,6 +98,8 @@ export const app = $state({
   today: null as TodayInfo | null,
   /** Set while the new-project dialog is open: for a new project, or a new book in the open one. */
   newProject: null as { title: string; idea: string | null; mode: "project" | "book" } | null,
+  /** The Word document being brought in, and how it would split as first read. */
+  importing: null as { path: string; title: string; plan: ImportPlan } | null,
   toasts: [] as Toast[],
   /** Syncing with other computers: where it stands, and notes waiting for a choice of version. */
   sync: {
@@ -587,11 +591,12 @@ export async function chooseBookshelfPlace(current: string): Promise<string | nu
 }
 
 /**
- * Makes a new bookshelf and opens it, on the first scene of the book the writer named. Errors are
- * left to the caller, which shows them in its form.
+ * Makes a new bookshelf and opens it, on the first scene of the book the writer named. Returns
+ * whether it's new, and not one copied from its repository. Errors are left to the caller, which
+ * shows them in its form.
  */
 export async function startBookshelf(how: Parameters<typeof api.startBookshelf>[0]) {
-  if (!(await settle())) return;
+  if (!(await settle())) return false;
   const started = await api.startBookshelf(how);
   app.vault = started.vault;
   app.starting = false;
@@ -601,6 +606,7 @@ export async function startBookshelf(how: Parameters<typeof api.startBookshelf>[
   if (book) await selectProject(book.project, book.book, book.scene);
   if (started.copied) toast("That repository already held a bookshelf, so Story Time opened it here.");
   for (const problem of started.problems) toast(problem, undefined, "error");
+  return !started.copied;
 }
 
 /** Upgrades a folder in story-time 0.1's layout, then opens it. */
@@ -748,6 +754,45 @@ export async function createBook(args: { title: string; form: string; target: nu
   await selectProject(created.project, created.book, created.scene);
   app.view = "write";
   toast(`Added ${created.title}.`);
+}
+
+export const noImportChoices = (): ImportChoices => ({
+  kinds: {},
+  lines: {},
+  titles: {},
+  names: {},
+  leave: [],
+  noTitlePage: false,
+});
+
+/** Asks for a Word document, then shows how it would split. `title` is the book's, if it's known. */
+export async function chooseWord(title = "") {
+  const picked = await open({
+    multiple: false,
+    title: "Choose a Word document",
+    // Older ones can't be read, but Story Time can say how to bring them up to date.
+    filters: [{ name: "Word documents", extensions: ["docx", "docm", "doc"] }],
+  });
+  if (typeof picked === "string") await openWord(picked, title);
+}
+
+export async function openWord(path: string, title = "") {
+  try {
+    app.importing = { path, title: title.trim(), plan: await api.readWord(path, noImportChoices()) };
+  } catch (error) {
+    toastError(error);
+  }
+}
+
+/** Makes the book, and opens it on its first scene. Errors are left to the caller. */
+export async function makeImport(args: Parameters<typeof api.importWord>[0]) {
+  if (!(await settle())) return;
+  const made = await api.importWord(args);
+  app.importing = null;
+  await loadProjects();
+  await selectProject(made.project, made.book, made.scene);
+  app.view = "write";
+  toast(`Brought in ${made.title}.`);
 }
 
 export async function addNote(kind: BibleKind, name: string) {
@@ -1256,6 +1301,9 @@ function onKey(event: KeyboardEvent) {
   if (mod && event.key.toLowerCase() === "s") {
     event.preventDefault();
     void save();
+  } else if (app.importing) {
+    // The rest are for what's behind the window.
+    return;
   } else if (mod && event.shiftKey && event.key.toLowerCase() === "f") {
     event.preventDefault();
     openSearch();

@@ -78,5 +78,4 @@ Story Time is for a human to write in. Writers use AI tools for many things, and
 Ordered roughly by value for effort:
 
 1. **Desktop app, next steps.** Test the Windows and macOS installers (#13).
-2. **Writing from elsewhere.** Bring in a manuscript written in Word, as a book with its chapters and scenes (#72).
-3. **EPUB without pandoc.** Make an e-book with nothing else installed, as for Word (#73).
+2. **EPUB without pandoc.** Make an e-book with nothing else installed, as for Word (#73).

@@ -206,8 +206,81 @@ export interface CreatedBook {
   project: string;
   book: string;
   title: string;
-  /** The book's first scene, empty and ready to write in. */
+  /** The book's first scene: empty and ready to write in, unless it was brought in. */
   scene: string;
+}
+
+/** What the writer has changed about how a Word document splits. Lines go by their place in it. */
+export interface ImportChoices {
+  /** Roles, by kind of line and by single line. */
+  kinds: Record<string, ImportRole>;
+  lines: Record<number, ImportRole>;
+  titles: Record<number, string>;
+  names: Record<number, string>;
+  /** Scenes to leave out. */
+  leave: number[];
+  noTitlePage: boolean;
+}
+
+/** What a dividing line does. `text` is nothing: it stays in the scene it's in. */
+export type ImportRole = "part" | "chapter" | "scene" | "text";
+
+/** How a Word document would split into a book. */
+export interface ImportPlan {
+  file: string;
+  title: string;
+  form: string;
+  words: number;
+  scenes: number;
+  kinds: ImportKind[];
+  /** What stands before the first chapter, which becomes a scene outside the contents. */
+  titlePage: ImportScene | null;
+  parts: ImportPart[];
+  /** What didn't come across as it was, a sentence for each. */
+  notes: string[];
+  /** The document as it was when read. */
+  hash: string;
+}
+
+/** A kind of line that divides the document, or could. */
+export interface ImportKind {
+  key: string;
+  label: string;
+  role: ImportRole;
+  roles: ImportRole[];
+  count: number;
+  examples: string[];
+}
+
+/** The line a part, chapter or scene starts at. */
+export interface ImportLine {
+  at: number;
+  roles: ImportRole[];
+}
+
+export interface ImportPart {
+  start: ImportLine | null;
+  title: string | null;
+  chapters: ImportChapter[];
+}
+
+export interface ImportChapter {
+  start: ImportLine | null;
+  /** `null` for one that goes by its number. */
+  title: string | null;
+  number: number | null;
+  scenes: ImportScene[];
+}
+
+export interface ImportScene {
+  /** Where its text starts, which is what it goes by. */
+  at: number;
+  /** The line that divides it from the scene before. */
+  start: ImportLine | null;
+  name: string;
+  opening: string;
+  words: number;
+  wanted: boolean;
 }
 
 export interface NoteRef {
