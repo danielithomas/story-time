@@ -20,6 +20,7 @@ bookshelf/                          one bookshelf per git repository
 ├── .story-time/
 │   ├── config.toml                 settings for this bookshelf
 │   ├── history.csv                 the writing log
+│   ├── ignored.toml                what the writer has told check to ignore
 │   ├── build/                      compiled manuscripts (not committed)
 │   └── backups/                    the bookshelf before an upgrade (not committed)
 ├── .gitattributes
@@ -234,6 +235,20 @@ Every setting is optional: a missing one takes its default, shown above (`author
 - A row is added whenever a count has changed since the last row for it.
 - Logs started before format 1 have the header `timestamp,project,words` and project folder names in the second column. Those rows stay readable.
 
+**`.story-time/ignored.toml`** lists what the writer has told `check` to ignore. It is optional. Each project has a table, named by its folder, holding a list for each kind of suggestion, and each entry says what the suggestion was about:
+
+```toml
+[sample-story-world]
+after-death = [
+    ["mara-okafor", "sample-story/arrival"],
+]
+```
+
+- Notes are given by file name, and a scene's comes after its book's (`sample-story/arrival`). Other entries are the text of a link, a word or a file name.
+- Renaming a note, book or project in story-time updates its entries.
+- Deleting an entry, or the file, makes story-time suggest it again.
+- story-time keeps kinds it doesn't know, so a later version can add one without a new format.
+
 **`.story-time/build/`** holds compiled manuscripts, and **`.story-time/backups/`** the copies an upgrade makes before it changes anything. In a bookshelf kept in git, `.gitignore` lists both, so neither is committed.
 
 **`.gitattributes`** holds `.story-time/history.csv merge=union`, so when two machines both add to the log, git keeps both sets of lines instead of reporting a conflict.
@@ -252,5 +267,6 @@ Every setting is optional: a missing one takes its default, shown above (`author
 - Links to notes that don't exist yet, and characters, locations and world notes that never appear in the prose.
 - Links in `## Books` or `## Contents` to notes that don't exist, and scenes listed more than once.
 - Scenes without a status or synopsis.
+- Scenes whose times disagree: a character in two places at once, or telling a scene before their birth or after their death.
 - Bare links that Obsidian can't resolve to a single note.
 - File and folder names that aren't kebab-case (for example notes created in Obsidian), and slugs that no longer match the note's name. story-time offers to rename them.
