@@ -85,6 +85,8 @@ export const app = $state({
   docWords: 0,
   saveState: "saved" as SaveState,
   view: "write" as View,
+  /** The Timeline view shows the whole world, not just the open book. */
+  wholeWorld: false,
   focus: false,
   today: null as TodayInfo | null,
   /** Set while the new-project dialog is open: for a new project, or a new book in the open one. */

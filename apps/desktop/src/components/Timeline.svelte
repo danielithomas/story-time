@@ -3,6 +3,8 @@
   import { api } from "../lib/api";
   import { app, openNote, toastError } from "../lib/store.svelte";
   import type { TimelineItem, TimelineView } from "../lib/types";
+  import TimelineUndated from "./TimelineUndated.svelte";
+  import TimelineWorld from "./TimelineWorld.svelte";
 
   let view = $state<TimelineView | null>(null);
   let columns = $state<HTMLElement>();
@@ -47,7 +49,6 @@
   });
 
   const happens = $derived(view?.placed ?? []);
-  const undated = $derived(view?.undated ?? []);
   const datedScenes = $derived(happens.filter((item) => item.kind === "scene").length);
   const goesBack = $derived(happens.filter((item) => item.back).length);
   const title = $derived(app.tree?.book?.summary.title ?? "This book");
@@ -90,16 +91,26 @@
     `M 0 ${from} C ${GUTTER / 2} ${from}, ${GUTTER / 2} ${to}, ${GUTTER} ${to}`;
 </script>
 
-{#snippet reason(text: string)}{#each text.split("`") as piece, i (i)}{#if i % 2}<code>{piece}</code>{:else}{piece}{/if}{/each}{/snippet}
-
 <div class="view">
   <header>
     <h1>Timeline</h1>
-    <p class="muted">
-      {title} in the order it's told, beside the order things happen, with the events from the world's timeline note.
-      Where lines cross, the telling moves through time out of order.
-    </p>
-    {#if goesBack}
+    <div class="scope" role="group" aria-label="What to show">
+      <button aria-pressed={!app.wholeWorld} onclick={() => (app.wholeWorld = false)}>This book</button>
+      <button aria-pressed={app.wholeWorld} onclick={() => (app.wholeWorld = true)}>The whole world</button>
+    </div>
+    {#if app.wholeWorld}
+      <p class="muted">
+        Every book in {app.tree?.project.title ?? "this world"}, with the events from its timeline note, in the order
+        things happen. Time runs across in order, not to scale. A character's age shows once the note gives their birth:
+        “- Year 3, day 12: Mara is born”.
+      </p>
+    {:else}
+      <p class="muted">
+        {title} in the order it's told, beside the order things happen, with the events from the world's timeline note.
+        Where lines cross, the telling moves through time out of order.
+      </p>
+    {/if}
+    {#if goesBack && !app.wholeWorld}
       <p>
         The telling goes back in time {goesBack === 1 ? "once" : `${goesBack} times`}.
       </p>
@@ -110,7 +121,9 @@
     {/if}
   </header>
 
-  {#if view}
+  {#if app.wholeWorld}
+    <TimelineWorld />
+  {:else if view}
     {#if !told.length && !happens.length}
       <p class="empty">This book has no scenes yet, and the timeline note lists no events.</p>
     {:else}
@@ -183,25 +196,7 @@
       </div>
     {/if}
 
-    {#if undated.length}
-      <section class="undated">
-        <h2>Not on the timeline yet</h2>
-        <p class="muted">
-          Give a scene a time in the inspector's When: “Year 3, day 12”, “the next morning”, “three days after the
-          landing”. Events go in the timeline note, one a line: “- Year 3, day 12: the landing”.
-        </p>
-        <ul>
-          {#each undated as item, i (i)}
-            <li>
-              <button class="link" onclick={() => openNote(item.path)}>{item.name}</button
-              >{#if item.kind === "event"}{" "}<span class="muted">(timeline note)</span>{/if}{#if item.when}{" "}<span
-                  class="quote">“{item.when}”</span
-                >{/if}<span class="muted">: {@render reason(item.reason ?? "")}</span>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
+    <TimelineUndated items={view.undated} />
   {/if}
 </div>
 
@@ -213,10 +208,39 @@
     display: grid;
     gap: 1.8rem;
     align-content: start;
+    grid-auto-rows: max-content;
   }
 
-  .view > * {
+  .view > :global(*) {
+    min-width: 0;
     max-width: 1000px;
+  }
+
+  /* The world's timeline takes all the width there is. */
+  .view > :global(.scroller) {
+    max-width: none;
+  }
+
+  .scope {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--panel);
+  }
+
+  .scope button {
+    border: none;
+    background: none;
+    padding: 4px 14px;
+    border-radius: 6px;
+    color: var(--text-soft);
+  }
+
+  .scope button[aria-pressed="true"] {
+    background: var(--paper);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
   }
 
   header {
@@ -380,34 +404,5 @@
 
   .tag.back {
     color: var(--draft);
-  }
-
-  .undated ul {
-    list-style: none;
-    padding: 0;
-    margin: 0.7rem 0 0;
-    display: grid;
-    gap: 0.45rem;
-  }
-
-
-  .quote {
-    font-family: var(--serif);
-  }
-
-  .link {
-    border: none;
-    background: none;
-    padding: 0;
-    color: var(--accent);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    font: inherit;
-    cursor: pointer;
-  }
-
-  code {
-    font-family: var(--mono);
-    font-size: 12px;
   }
 </style>

@@ -77,6 +77,7 @@ fn main() {
             commands::book_progress,
             commands::check_project,
             commands::book_timeline,
+            commands::world_timeline,
             commands::compile_book,
             commands::list_ideas,
             commands::capture_idea,

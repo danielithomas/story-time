@@ -379,6 +379,11 @@ export interface TimelineItem {
   name: string;
   /** The scene, or the timeline note. */
   path: string;
+  /** The scene's book (its folder) and that book's title, its point of view and its location. */
+  book: string | null;
+  bookTitle: string | null;
+  pov: string | null;
+  location: string | null;
   /** The scene's place in the book's reading order, from 1, and its chapter's heading. */
   told: number | null;
   chapter: string | null;
@@ -397,4 +402,25 @@ export interface TimelineView {
   note: string;
   placed: TimelineItem[];
   undated: TimelineItem[];
+}
+
+/** One zoom level of the world's timeline: a column for each time in one of its units. */
+export interface TimelineLevel {
+  /** The unit, as the writer names it: "Year", "Ship-year". */
+  unit: string;
+  /** Each column's own part of the time ("Day 12"), and the larger time it's in ("Year 3"). */
+  columns: { group: string | null; label: string | null }[];
+  /** The column each of `placed` is in. */
+  at: number[];
+  /** For each of `lives`, their age in each column they're alive in. */
+  ages: (string | null)[][];
+}
+
+/** A whole world's timeline. `first`, `last`, `born` and `died` are indexes into `placed`. */
+export interface WorldTimeline extends TimelineView {
+  levels: TimelineLevel[];
+  /** The stretch each book's telling covers. */
+  bands: { book: string; title: string; first: number; last: number }[];
+  /** The characters whose birth is on the timeline. */
+  lives: { name: string; path: string; born: number; died: number | null }[];
 }
