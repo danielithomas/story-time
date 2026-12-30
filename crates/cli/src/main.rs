@@ -317,9 +317,9 @@ fn kind_values() -> PossibleValuesParser {
 }
 
 fn format_values() -> PossibleValuesParser {
-    PossibleValuesParser::new(
-        Format::ALL.map(|format| PossibleValue::new(format.key()).help(format.describe())),
-    )
+    PossibleValuesParser::new(Format::ALL.map(|format| {
+        PossibleValue::new(format.key()).help(format!("{}. {}", format.name(), format.describe()))
+    }))
 }
 
 fn main() -> ExitCode {

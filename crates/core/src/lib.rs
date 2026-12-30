@@ -18,6 +18,7 @@ pub mod config;
 pub mod contents;
 pub mod copies;
 pub mod delete;
+pub mod docx;
 pub mod example;
 pub mod git;
 pub mod history;
