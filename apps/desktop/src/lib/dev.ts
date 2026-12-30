@@ -12,11 +12,12 @@ import { EditorView } from "@codemirror/view";
 import {
   app,
   bookScenes,
+  closeCompare,
   compareVersions,
   openNewBook,
   openNewProject,
   openNote,
-  openWaiting,
+  openInProject,
   toggleFocus,
   VIEWS,
   type View,
@@ -106,7 +107,16 @@ async function snapshotTour(dir: string) {
     ["write", () => (app.view = "write")],
     ["scene", () => scenes[0] && openNote(scenes[0].path)],
     ["typed", () => type("\n\nSnapshot tour sentence with eight words in it.\n")],
-    ["unplaced", () => unplaced && openNote(unplaced.path)],
+    // The scene as it was before that sentence, from the backup made as the app opened.
+    ["versions", () => document.querySelector<HTMLElement>(".inspector details summary")?.click()],
+    ["earlier", () => document.querySelector<HTMLElement>(".inspector details li button")?.click()],
+    [
+      "unplaced",
+      () => {
+        closeCompare();
+        return unplaced && openNote(unplaced.path);
+      },
+    ],
     [
       "scrap",
       async () => {
@@ -162,6 +172,15 @@ async function snapshotTour(dir: string) {
     ["export", () => document.querySelector(".top .right details")?.setAttribute("open", "")],
     ["exported", () => document.querySelector<HTMLElement>(".top .right .menu-items button")?.click()],
     ["settings", () => (app.view = "settings")],
+    [
+      "missing",
+      async () => {
+        const find = document.querySelector<HTMLElement>("#find-missing");
+        find?.click();
+        await wait(600);
+        find?.scrollIntoView();
+      },
+    ],
     ["new-project", () => openNewProject()],
     [
       "new-book",
@@ -181,7 +200,7 @@ async function snapshotTour(dir: string) {
   await wait(1500);
   // On a bookshelf with a note that has two versions, how the writer chooses between them.
   const waiting = app.sync.waiting.at(-1);
-  if (waiting) shots.unshift(["two-versions", () => openWaiting(waiting.path)], ["compare", () => compareVersions()]);
+  if (waiting) shots.unshift(["two-versions", () => openInProject(waiting.path)], ["compare", () => compareVersions()]);
   for (const [name, show] of shots) {
     await show();
     await wait(name === "typed" ? 3500 : 1500);

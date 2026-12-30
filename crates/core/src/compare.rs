@@ -319,7 +319,7 @@ fn breaks(space: &str) -> usize {
 /// Splits text into sentences and the spaces between them, which together are the whole text.
 /// A sentence ends at a full stop, question or exclamation mark (and any closing quotes or
 /// brackets) before a space, or at the end of a line, so headings and list items are sentences.
-fn sentences(text: &str) -> Vec<&str> {
+pub(crate) fn sentences(text: &str) -> Vec<&str> {
     let mut units = Vec::new();
     let mut start = 0;
     let mut chars = text.char_indices().peekable();

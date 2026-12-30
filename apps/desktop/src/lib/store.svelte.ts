@@ -17,8 +17,10 @@ import type {
   Choices,
   Compared,
   FolderInfo,
+  MissingNote,
   NoteDoc,
   NoteRef,
+  NoteVersion,
   Pick,
   ProjectSummary,
   ProjectTree,
@@ -108,10 +110,12 @@ export interface Comparing {
   path: string;
   /** The second copy it is compared with, if cloud storage kept one. */
   copy: string | null;
+  /** The earlier version it is compared with, from a daily backup, rather than another computer's. */
+  earlier: NoteVersion | null;
   compared: Compared;
   /** What to keep at each difference in the body, in order. */
   picks: Pick[];
-  /** The properties to take the other computer's value of. */
+  /** The properties to take the other version's value of. */
   takeOther: string[];
   saving: boolean;
 }
@@ -263,7 +267,7 @@ async function loadWaiting() {
     app.sync.waiting = await api.waitingNotes();
     const compare = app.compare;
     const still = (waiting: WaitingNote) => waiting.path === compare?.path && waiting.copy === compare.copy;
-    if (compare && !app.sync.waiting.some(still)) app.compare = null;
+    if (compare && !compare.earlier && !app.sync.waiting.some(still)) app.compare = null;
   } catch {
     // Unknown until the next look.
   }
@@ -272,12 +276,13 @@ async function loadWaiting() {
 /** The open note's other version, if it has two. */
 export const otherVersion = () => app.sync.waiting.find((waiting) => waiting.path === app.doc?.path);
 
-/** Opens a note waiting for a choice of version, in its project. */
-export async function openWaiting(path: string) {
+/** Opens a note in its project, whichever is open now. */
+export async function openInProject(path: string) {
   try {
     const doc = await api.readNote(path);
     app.view = "write";
-    if (doc.project && doc.project !== app.slug) await selectProject(doc.project, doc.book, path);
+    const elsewhere = doc.project !== app.slug || (doc.book && doc.book !== app.book);
+    if (doc.project && elsewhere) await selectProject(doc.project, doc.book, path);
     else await openNote(path);
   } catch (error) {
     toastError(error);
@@ -303,14 +308,22 @@ export async function decideVersion(useOther: boolean) {
 
 /** Compares the open note's two versions, once it is saved. Everything starts as this computer's. */
 export async function compareVersions() {
-  const doc = app.doc;
   const other = otherVersion();
-  if (!doc || !other || !(await settle())) return;
+  if (other) await compareWith(other.copy, null);
+}
+
+/** Compares the open note with an earlier version of it, once it is saved. Everything starts as it is now. */
+export const compareEarlier = (earlier: NoteVersion) => compareWith(null, earlier);
+
+async function compareWith(copy: string | null, earlier: NoteVersion | null) {
+  const doc = app.doc;
+  if (!doc || !(await settle())) return;
   try {
-    const compared = await api.compareVersions(doc.path, other.copy);
+    const compared = await api.compareVersions(doc.path, copy, earlier);
     const differences = compared.parts.filter((part) => part.kind === "different").length;
     const picks = Array(differences).fill("here");
-    app.compare = { path: doc.path, copy: other.copy, compared, picks, takeOther: [], saving: false };
+    app.compare = { path: doc.path, copy, earlier, compared, picks, takeOther: [], saving: false };
+    app.view = "write";
   } catch (error) {
     toastError(error);
   }
@@ -320,29 +333,50 @@ export function closeCompare() {
   app.compare = null;
 }
 
-/** Saves the open note as put together from its two versions, which settles them. */
+/** Saves the open note as put together from the two versions compared, which settles a waiting note. */
 export async function saveCompared() {
   const compare = app.compare;
   if (!compare || compare.saving || !(await settle())) return;
   compare.saving = true;
   try {
     const { path, copy, compared } = compare;
+    const earlier = $state.snapshot(compare.earlier);
     const properties = $state.snapshot(compare.takeOther);
     const picks = $state.snapshot(compare.picks);
     const { hash: baseHash, otherHash } = compared;
-    await withSavesHeld(() => api.combineVersions({ path, copy, baseHash, otherHash, properties, picks }));
+    await withSavesHeld(() => api.combineVersions({ path, copy, earlier, baseHash, otherHash, properties, picks }));
     app.compare = null;
     setDoc(await api.readNote(path));
     await loadWaiting();
     toast(
-      copy
-        ? "Saved. The versions you didn't keep whole are in the trash."
-        : "Saved. Your other computers will have this version once they sync.",
+      earlier
+        ? "Saved. The note as it was before this is in the trash."
+        : copy
+          ? "Saved. The versions you didn't keep whole are in the trash."
+          : "Saved. Your other computers will have this version once they sync.",
     );
     scheduleRefresh();
   } catch (error) {
     compare.saving = false;
     toastError(error);
+  }
+}
+
+/** Returns a missing note to the bookshelf from a daily backup, and opens it. */
+export async function bringBack(missing: MissingNote): Promise<boolean> {
+  if (!(await settle())) return false;
+  try {
+    const path = await withSavesHeld(() => api.bringBackNote(missing.version));
+    await loadProjects();
+    if (app.slug) app.tree = await api.projectTree(app.slug, app.book).catch(() => app.tree);
+    await openInProject(path);
+    const unplaced = app.tree?.book?.unplaced.some((scene) => scene.path === path);
+    toast(`${missing.title} is back${unplaced ? ", as an unplaced scene. Drag it into a chapter on the Board" : ""}.`);
+    scheduleRefresh();
+    return true;
+  } catch (error) {
+    toastError(error);
+    return false;
   }
 }
 

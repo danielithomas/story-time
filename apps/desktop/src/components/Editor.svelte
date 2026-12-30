@@ -26,9 +26,10 @@
     });
   });
 
-  // A note changed here and on another computer before they synced, and its two versions compared.
+  // A note changed here and on another computer before they synced.
   const other = $derived(otherVersion());
-  const comparing = $derived(!!other && !!app.compare && app.compare.path === app.doc?.path);
+  // Its two versions compared, or any note with an earlier version of it.
+  const comparing = $derived(!!app.compare && app.compare.path === app.doc?.path && (!!other || !!app.compare.earlier));
   let choosing = $state(false);
 
   async function choose(useOther: boolean) {

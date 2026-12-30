@@ -1,9 +1,10 @@
 <script lang="ts">
   import { capitalise, formatNumber, plainLinks, plural } from "../lib/format";
-  import { app, bookScenes, cutScene, linkFrom, renameNote, setProperty, toastError, useScrap } from "../lib/store.svelte";
+  import { app, bookScenes, cutScene, linkFrom, otherVersion, renameNote, setProperty, toastError, useScrap } from "../lib/store.svelte";
   import type { NoteRef } from "../lib/types";
   import DeleteFolder from "./DeleteFolder.svelte";
   import DeleteNote from "./DeleteNote.svelte";
+  import Versions from "./Versions.svelte";
 
   const doc = $derived(app.doc);
 
@@ -402,6 +403,10 @@
         <span>{formatNumber(app.tree.book.summary.words)} in its scenes</span>
       {/if}
     </div>
+    <!-- A note with two versions waiting has that choice to make first. -->
+    {#if !otherVersion()}
+      <Versions path={doc.path} />
+    {/if}
     <p class="hint">
       Text between <code>%%</code> marks is a note to yourself: it isn't counted or exported.
     </p>

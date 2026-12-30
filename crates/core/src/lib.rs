@@ -44,6 +44,7 @@ pub mod timeline;
 pub mod undo;
 pub mod upgrade;
 pub mod vault;
+pub mod versions;
 pub mod when;
 pub mod words;
 

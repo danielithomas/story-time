@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use chrono::{Days, Local};
+use chrono::{Days, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use story_time_core::backup;
@@ -34,6 +34,7 @@ use story_time_core::timeline;
 use story_time_core::undo::Undo;
 use story_time_core::upgrade;
 use story_time_core::vault::{Measured, canonical};
+use story_time_core::versions;
 use story_time_core::{Book, Form, NoteKind, Project, Scene, Vault, check, config, words};
 use tauri::{State, WebviewWindow};
 
@@ -843,20 +844,38 @@ pub async fn waiting_notes(state: State<'_, AppState>) -> CmdResult<Vec<WaitingN
     Ok(waiting)
 }
 
-/// The other version of a waiting note: in its second copy, or in the bookshelf's history.
+/// Which version of a note one is: the backup that has it, and where the note was then.
+#[derive(Deserialize)]
+pub struct Earlier {
+    day: NaiveDate,
+    place: String,
+}
+
+/// The version a note is compared with. For a waiting note, it's in its second copy, or in the
+/// bookshelf's history; an earlier version is in a daily backup.
 enum OtherVersion {
     Copy(copies::Copy),
     Synced,
+    Earlier { folder: PathBuf, version: Earlier },
 }
 
 impl OtherVersion {
-    fn of(vault: &Vault, note: &Path, copy: Option<&str>) -> CmdResult<OtherVersion> {
-        Ok(match copy {
-            Some(copy) => {
+    fn of(
+        vault: &Vault,
+        note: &Path,
+        copy: Option<&str>,
+        earlier: Option<Earlier>,
+    ) -> CmdResult<OtherVersion> {
+        Ok(match (earlier, copy) {
+            (Some(version), _) => OtherVersion::Earlier {
+                folder: backups(vault)?,
+                version,
+            },
+            (None, Some(copy)) => {
                 let copy = note_path(vault, copy)?;
                 OtherVersion::Copy(copies::find(note, &copy).or_message()?)
             }
-            None => OtherVersion::Synced,
+            (None, None) => OtherVersion::Synced,
         })
     }
 
@@ -864,15 +883,95 @@ impl OtherVersion {
         match self {
             OtherVersion::Copy(copy) => fs::read_to_string(&copy.path).or_message(),
             OtherVersion::Synced => sync::other_version(vault, note).or_message(),
+            OtherVersion::Earlier { folder, version } => {
+                versions::text(folder, version.day, &version.place, note).or_message()
+            }
         }
     }
 
-    fn decide(&self, vault: &Vault, note: &Path, choice: sync::Choice) -> CmdResult<()> {
+    /// Saves the note as put together from its two versions, which settles a waiting note.
+    fn combine(&self, vault: &Vault, note: &Path, text: String) -> CmdResult<()> {
         match self {
-            OtherVersion::Copy(copy) => copies::decide(copy, choice, to_trash).or_message(),
-            OtherVersion::Synced => sync::decide(vault, note, choice).or_message(),
+            OtherVersion::Copy(copy) => {
+                copies::decide(copy, sync::Choice::Combined(text), to_trash).or_message()
+            }
+            OtherVersion::Synced => {
+                sync::decide(vault, note, sync::Choice::Combined(text)).or_message()
+            }
+            OtherVersion::Earlier { .. } => versions::restore(note, &text, to_trash).or_message(),
         }
     }
+}
+
+/// Where this computer keeps the bookshelf's daily backups.
+fn backups(vault: &Vault) -> CmdResult<PathBuf> {
+    let user = config::UserConfig::load().or_message()?;
+    backup::folder(vault, user.backup_folder().as_deref()).or_message()
+}
+
+/// A note as one of the daily backups has it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteVersion {
+    /// The day of the backup, as YYYY-MM-DD, and where the note was then: together, which version.
+    day: String,
+    place: String,
+    /// When the note had last been changed, as YYYY-MM-DDTHH:MM:SS.
+    changed: String,
+    words: usize,
+}
+
+impl From<versions::Version> for NoteVersion {
+    fn from(version: versions::Version) -> NoteVersion {
+        NoteVersion {
+            day: version.day.to_string(),
+            place: version.place,
+            changed: version.changed.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            words: version.words,
+        }
+    }
+}
+
+/// The earlier versions of a note in the daily backups, newest first.
+#[tauri::command]
+pub async fn note_versions(
+    path: String,
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<NoteVersion>> {
+    let vault = state.vault()?;
+    let path = note_path(&vault, &path)?;
+    let found = versions::of(&vault, &backups(&vault)?, &path).or_message()?;
+    Ok(found.into_iter().map(NoteVersion::from).collect())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingNote {
+    title: String,
+    version: NoteVersion,
+}
+
+/// Notes the daily backups have that aren't on the bookshelf any more.
+#[tauri::command]
+pub async fn missing_notes(state: State<'_, AppState>) -> CmdResult<Vec<MissingNote>> {
+    let vault = state.vault()?;
+    let found = versions::missing(&vault, &backups(&vault)?).or_message()?;
+    Ok(found
+        .into_iter()
+        .map(|missing| MissingNote {
+            title: missing.title,
+            version: missing.version.into(),
+        })
+        .collect())
+}
+
+/// Returns a missing note to its place on the bookshelf. Returns its path.
+#[tauri::command]
+pub async fn bring_back_note(version: Earlier, state: State<'_, AppState>) -> CmdResult<String> {
+    let vault = state.vault()?;
+    let folder = backups(&vault)?;
+    let path = versions::bring_back(&vault, &folder, version.day, &version.place).or_message()?;
+    Ok(path.display().to_string())
 }
 
 #[derive(Serialize)]
@@ -925,17 +1024,18 @@ fn compared_pieces(pieces: Vec<compare::Piece>) -> Vec<ComparedPiece> {
 }
 
 /// Compares this computer's version of a waiting note with the other computer's, or with the
-/// second copy at `copy`.
+/// second copy at `copy`; or any note with an `earlier` version of it.
 #[tauri::command]
 pub async fn compare_versions(
     path: String,
     copy: Option<String>,
+    earlier: Option<Earlier>,
     state: State<'_, AppState>,
 ) -> CmdResult<Compared> {
     let vault = state.vault()?;
     let path = note_path(&vault, &path)?;
     let here = fs::read_to_string(&path).or_message()?;
-    let other = OtherVersion::of(&vault, &path, copy.as_deref())?.text(&vault, &path)?;
+    let other = OtherVersion::of(&vault, &path, copy.as_deref(), earlier)?.text(&vault, &path)?;
     let comparison = compare::compare(&here, &other);
     Ok(Compared {
         hash: note::content_hash(&here),
@@ -963,13 +1063,17 @@ pub async fn compare_versions(
     })
 }
 
-/// Settles a waiting note with a version put together from both: the other computer's value of
-/// each property in `properties`, and at each difference, `here`, `other` or `both`. Nothing is
-/// written if either version changed since they were compared (`base_hash` and `other_hash`).
+/// Saves a note put together from the two versions compared, which settles a waiting note: the
+/// other's value of each property in `properties`, and at each difference, `here`, `other` or
+/// `both`. Nothing is written if either version changed since they were compared (`base_hash` and
+/// `other_hash`).
+// One argument for each thing the interface sends.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn combine_versions(
     path: String,
     copy: Option<String>,
+    earlier: Option<Earlier>,
     base_hash: String,
     other_hash: String,
     properties: Vec<String>,
@@ -979,7 +1083,7 @@ pub async fn combine_versions(
     let vault = state.vault()?;
     let path = note_path(&vault, &path)?;
     let here = fs::read_to_string(&path).or_message()?;
-    let version = OtherVersion::of(&vault, &path, copy.as_deref())?;
+    let version = OtherVersion::of(&vault, &path, copy.as_deref(), earlier)?;
     let other = version.text(&vault, &path)?;
     if note::content_hash(&here) != base_hash || note::content_hash(&other) != other_hash {
         return Err(
@@ -996,7 +1100,7 @@ pub async fn combine_versions(
         })
         .collect::<CmdResult<Vec<_>>>()?;
     let combined = compare::combine(&here, &other, &properties, &picks).or_message()?;
-    version.decide(&vault, &path, sync::Choice::Combined(combined))
+    version.combine(&vault, &path, combined)
 }
 
 /// Settles a waiting note, using the other computer's version or keeping this one.
@@ -1014,7 +1118,13 @@ pub async fn decide_version(
     } else {
         sync::Choice::ThisOne
     };
-    OtherVersion::of(&vault, &path, copy.as_deref())?.decide(&vault, &path, choice)
+    match copy {
+        Some(copy) => {
+            let copy = copies::find(&path, &note_path(&vault, &copy)?).or_message()?;
+            copies::decide(&copy, choice, to_trash).or_message()
+        }
+        None => sync::decide(&vault, &path, choice).or_message(),
+    }
 }
 
 /// Copies a bookshelf from the repository at `address` into a new folder in `place`, and opens it.
@@ -1105,11 +1215,10 @@ pub async fn set_backup(
 #[tauri::command]
 pub async fn back_up(daily: bool, state: State<'_, AppState>) -> CmdResult<Option<String>> {
     let vault = state.vault()?;
-    let user = config::UserConfig::load().or_message()?;
-    if !user.backs_up() {
+    if !config::UserConfig::load().or_message()?.backs_up() {
         return Ok(None);
     }
-    let folder = backup::folder(&vault, user.backup_folder().as_deref()).or_message()?;
+    let folder = backups(&vault)?;
     let now = Local::now().naive_local();
     if daily && backup::has_copy(&folder, now.date()) {
         return Ok(None);

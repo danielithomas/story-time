@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { when } from "../lib/format";
   import { app, closeCompare, saveCompared } from "../lib/store.svelte";
   import type { ComparedPiece, Pick, PropertyValue } from "../lib/types";
 
@@ -47,25 +48,38 @@
 
   /** What each version is called. Which computer wrote a copy that cloud storage kept isn't known. */
   const words = $derived(
-    app.compare?.copy
+    app.compare?.earlier
       ? {
-          why: "This note was changed in two places at once, so your cloud storage kept a second copy of it.",
-          here: "This note",
-          other: "The copy",
-          both: "This note's, then the copy's, to edit together afterwards",
-          missing: "Not in the copy",
-          missingHere: "Not in this note",
-          after: "The version you save replaces this note. Any version you don't keep whole goes to the trash.",
+          title: "An earlier version of",
+          why: `This note as it was ${when(app.compare.earlier.changed)}, beside how it is now.`,
+          here: "Now",
+          other: "Earlier",
+          both: "As it is now, then the earlier version's, to edit together afterwards",
+          missing: "Not in the earlier version",
+          missingHere: "Not in the note now",
+          after: "The version you save replaces this note. The note as it is now goes to the trash.",
         }
-      : {
-          why: "This note was changed here and on another computer before they synced.",
-          here: "Here",
-          other: "On the other computer",
-          both: "This computer's, then the other's, to edit together afterwards",
-          missing: "Not on the other computer",
-          missingHere: "Not here",
-          after: "The version you save replaces this note on every computer. Both versions stay in the history.",
-        },
+      : app.compare?.copy
+        ? {
+            title: "Two versions of",
+            why: "This note was changed in two places at once, so your cloud storage kept a second copy of it.",
+            here: "This note",
+            other: "The copy",
+            both: "This note's, then the copy's, to edit together afterwards",
+            missing: "Not in the copy",
+            missingHere: "Not in this note",
+            after: "The version you save replaces this note. Any version you don't keep whole goes to the trash.",
+          }
+        : {
+            title: "Two versions of",
+            why: "This note was changed here and on another computer before they synced.",
+            here: "Here",
+            other: "On the other computer",
+            both: "This computer's, then the other's, to edit together afterwards",
+            missing: "Not on the other computer",
+            missingHere: "Not here",
+            after: "The version you save replaces this note on every computer. Both versions stay in the history.",
+          },
   );
 
   let unfolded = $state<number[]>([]);
@@ -88,6 +102,11 @@
     app.compare.takeOther = side === "other" ? properties.map((difference) => difference.key) : [];
   }
 
+  /** With an earlier version, there's nothing to save until some of it is taken. */
+  const nothingTaken = $derived(
+    !!app.compare?.earlier && !app.compare.takeOther.length && app.compare.picks.every((choice) => choice === "here"),
+  );
+
   const summary = $derived.by(() => {
     const text = count === 1 ? "1 difference in the text" : `${count} differences in the text`;
     const props = properties.length === 1 ? "1 property set differently" : `${properties.length} properties set differently`;
@@ -106,7 +125,7 @@
     <div class="scroll">
       <div class="page">
         <header>
-          <h2>Two versions of {app.doc.title}</h2>
+          <h2>{words.title} {app.doc.title}</h2>
           <p>
             {words.why} Choose what to keep where they differ; everything else reads the same in both. {summary}
           </p>
@@ -115,7 +134,7 @@
             <span class="spacer"></span>
             <span class="muted">Take everything from</span>
             <button class="btn" onclick={() => takeAll("here")}>{words.here}</button>
-            <button class="btn" onclick={() => takeAll("other")}>{app.compare.copy ? words.other : "The other computer"}</button>
+            <button class="btn" onclick={() => takeAll("other")}>{app.compare.copy || app.compare.earlier ? words.other : "The other computer"}</button>
           </div>
         </header>
 
@@ -191,9 +210,9 @@
       </div>
     </div>
     <footer>
-      <span class="muted">{words.after}</span>
+      <span class="muted">{nothingTaken ? "Choose anything from the earlier version to bring it back." : words.after}</span>
       <button class="btn" disabled={compare.saving} onclick={closeCompare}>Cancel</button>
-      <button class="btn primary" disabled={compare.saving} onclick={saveCompared}>
+      <button class="btn primary" disabled={compare.saving || nothingTaken} onclick={saveCompared}>
         {compare.saving ? "Saving…" : "Save this version"}
       </button>
     </footer>

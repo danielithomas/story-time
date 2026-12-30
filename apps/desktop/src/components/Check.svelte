@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from "../lib/api";
-  import { addNote, addOtherName, allNotes, app, openNote, openWaiting, renameNote, toastError } from "../lib/store.svelte";
+  import { addNote, addOtherName, allNotes, app, openNote, openInProject, renameNote, toastError } from "../lib/store.svelte";
   import type { BibleKind, CheckReport } from "../lib/types";
 
   let report = $state<CheckReport | null>(null);
@@ -87,7 +87,7 @@
           {#each report.copies as item (item.copy)}
             <li>
               <strong>{item.title}</strong> <span class="muted">{item.copy}</span>
-              <span class="actions"><button class="btn" onclick={() => openWaiting(item.note)}>Choose…</button></span>
+              <span class="actions"><button class="btn" onclick={() => openInProject(item.note)}>Choose…</button></span>
             </li>
           {/each}
         </ul>

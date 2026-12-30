@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatNumber, plural, signed } from "../lib/format";
-  import { app, openWaiting, save, syncNow, type SaveState } from "../lib/store.svelte";
+  import { app, openInProject, save, syncNow, type SaveState } from "../lib/store.svelte";
 
   const labels: Record<SaveState, string> = {
     saved: "Saved",
@@ -39,7 +39,7 @@
   {/if}
   <span class="spacer"></span>
   {#if waiting}
-    <button class="waiting" title="Changed in two places at once: choose which version to keep" onclick={() => openWaiting(app.sync.waiting[0].path)}>
+    <button class="waiting" title="Changed in two places at once: choose which version to keep" onclick={() => openInProject(app.sync.waiting[0].path)}>
       {waiting === 1 ? "1 note has two versions" : `${waiting} notes have two versions`}
     </button>
   {/if}
