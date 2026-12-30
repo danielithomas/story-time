@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 
+use crate::ignored::{Kind, Suggestion};
 use crate::text::edit_distance;
 
 /// A word in the scenes that is nearly one of the world bible's names.
@@ -28,6 +29,12 @@ pub struct NearMiss {
     pub case_only: bool,
     /// The scenes it appears in, by file name.
     pub scenes: BTreeSet<String>,
+}
+
+impl NearMiss {
+    pub fn suggestion(&self) -> Suggestion {
+        Suggestion::new(Kind::Spelling, [&self.word, &self.term])
+    }
 }
 
 /// A name in the world bible: the note it belongs to, the note's own name, and the name (its

@@ -7,8 +7,8 @@
 //! slug, numbered if another note in the project has it, as when a note is added. Every link in
 //! the bookshelf that meant the note is rewritten to reach it, as a link Obsidian can follow; a
 //! link that showed the old name shows the new one, and other link text is kept. A book's
-//! contents list is links, so renaming a scene keeps its place. The ideas file and templates are
-//! never edited.
+//! contents list is links, so renaming a scene keeps its place. What `check` was told to ignore
+//! about a note stays ignored. The ideas file and templates are never edited.
 
 use std::collections::HashSet;
 use std::fs;
@@ -19,6 +19,7 @@ use anyhow::{Context, Result, bail};
 use crate::copies;
 use crate::home::Home;
 use crate::ideas;
+use crate::ignored;
 use crate::links::{self, LinkIndex, Moves};
 use crate::note::{
     Note, PropertyValue, replace_body, set_properties, split_frontmatter, write_atomically,
@@ -164,7 +165,9 @@ pub fn rename(vault: &Vault, path: &Path, name: Option<&str>) -> Result<Renamed>
     let moves = Moves::one(path, &new_path).named(&new_path, old_names.to_vec(), &name);
     let (links, notes) = links::relink(vault, &before, &moves)?;
     let same_name = vault.note_named(&slug, &new_path)?;
-    Ok(renamed(links, notes, same_name))
+    let renamed = renamed(links, notes, same_name);
+    ignored::follow(vault, &renamed.moved);
+    Ok(renamed)
 }
 
 /// Whether the note at `path` is one that can be renamed: a scene, a world-bible note or research.
@@ -492,6 +495,8 @@ fn rename_folder(
         moves = moves.named(&now, vec![old], &new);
     }
     let (links, changed) = links::relink(vault, &before, &moves)?;
+    let moved: Vec<(PathBuf, PathBuf)> = moves.to.into_iter().collect();
+    ignored::follow(vault, &moved);
     let stem = note_now
         .file_stem()
         .unwrap_or_default()
@@ -503,7 +508,7 @@ fn rename_folder(
         name: name.to_string(),
         links,
         notes: changed,
-        moved: moves.to.into_iter().collect(),
+        moved,
     })
 }
 

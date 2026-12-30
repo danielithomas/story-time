@@ -168,6 +168,15 @@ async function snapshotTour(dir: string) {
     ["timeline-lanes", () => choose("Lanes", 1)],
     ["progress", () => (app.view = "progress")],
     ["check", () => (app.view = "check")],
+    [
+      "check-ignored",
+      async () => {
+        document.querySelector<HTMLElement>(".view [title*='mention this again']")?.click();
+        await wait(800);
+        document.querySelector(".ignored")?.setAttribute("open", "");
+        document.querySelector(".ignored")?.scrollIntoView();
+      },
+    ],
     ["ideas", () => (app.view = "ideas")],
     ["export", () => document.querySelector(".top .right details")?.setAttribute("open", "")],
     ["exported", () => document.querySelector<HTMLElement>(".top .right .menu-items button")?.click()],

@@ -19,6 +19,7 @@ use story_time_core::delete;
 use story_time_core::git;
 use story_time_core::history::History;
 use story_time_core::ideas;
+use story_time_core::ignored::{self, Kind, Suggestion};
 use story_time_core::links::LinkIndex;
 use story_time_core::note::{self, Note, PropertyValue, Saved};
 use story_time_core::project::{BOOK_STATUSES, SCENE_STATUSES};
@@ -2092,11 +2093,71 @@ pub async fn book_progress(
     })
 }
 
+/// One of Check's suggestions, by what it's about, for `ignore_suggestions`.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestionRef {
+    kind: String,
+    about: Vec<String>,
+}
+
+impl From<Suggestion> for SuggestionRef {
+    fn from(suggestion: Suggestion) -> SuggestionRef {
+        SuggestionRef {
+            kind: suggestion.kind.key().to_string(),
+            about: suggestion.about,
+        }
+    }
+}
+
+/// A scene Check points at: its full path and its name.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckedScene {
+    path: String,
+    title: String,
+    ignore: SuggestionRef,
+}
+
+/// Scenes whose times seem to disagree.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeConflict {
+    /// `two-places`, `before-birth` or `after-death`.
+    kind: String,
+    /// The character's name, and their note's full path.
+    character: String,
+    note: String,
+    /// The two scenes, or the one.
+    scenes: Vec<ConflictScene>,
+    /// When the character is born or dies.
+    turn: Option<String>,
+    ignore: SuggestionRef,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictScene {
+    path: String,
+    title: String,
+    at: String,
+    location: Option<String>,
+}
+
+/// Something the writer has said to ignore: what it was about, in words.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnoredSuggestion {
+    what: String,
+    ignore: SuggestionRef,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mention {
     name: String,
     sources: Vec<String>,
+    ignore: SuggestionRef,
 }
 
 #[derive(Serialize)]
@@ -2104,6 +2165,7 @@ pub struct Mention {
 pub struct BibleNote {
     kind: String,
     name: String,
+    ignore: SuggestionRef,
 }
 
 /// A word in the scenes a typo or a capital away from a world-bible name.
@@ -2118,6 +2180,7 @@ pub struct NearMissRef {
     case_only: bool,
     /// The scenes it appears in, by file name.
     scenes: Vec<String>,
+    ignore: SuggestionRef,
 }
 
 #[derive(Serialize)]
@@ -2135,6 +2198,7 @@ pub struct Rename {
     to: String,
     /// The note's full path, if Story Time can rename it: a scene, world-bible note or research.
     note: Option<String>,
+    ignore: SuggestionRef,
 }
 
 /// A note with a second copy that cloud storage kept.
@@ -2156,15 +2220,18 @@ pub struct CheckReport {
     ambiguous_links: Vec<Mention>,
     alias_links: Vec<Mention>,
     broken_entries: Vec<Mention>,
-    repeated: Vec<String>,
+    repeated: Vec<CheckedScene>,
     not_on_page: Vec<BibleNote>,
     near_misses: Vec<NearMissRef>,
     misnamed: Vec<Rename>,
     drifted: Vec<Rename>,
-    without_status: Vec<String>,
-    without_synopsis: Vec<String>,
-    empty_scenes: Vec<String>,
+    without_status: Vec<CheckedScene>,
+    without_synopsis: Vec<CheckedScene>,
+    empty_scenes: Vec<CheckedScene>,
+    conflicts: Vec<TimeConflict>,
     unreadable: Vec<Unreadable>,
+    /// What the other lists leave out, because the writer said to ignore it.
+    ignored: Vec<IgnoredSuggestion>,
 }
 
 /// The Timeline view: a book's scenes and the world's events in the order they happen, and what
@@ -2386,22 +2453,34 @@ pub async fn world_timeline(slug: String, state: State<'_, AppState>) -> CmdResu
 pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResult<CheckReport> {
     let (vault, project) = state.project(&slug)?;
     let report = check::check(&vault, &project).or_message()?;
-    let mentions = |links: check::LinkSources| {
+    let mentions = |kind: Kind, links: check::LinkSources| {
         links
             .into_iter()
             .map(|(name, sources)| Mention {
+                ignore: Suggestion::new(kind, [&name]).into(),
                 name,
                 sources: sources.into_iter().collect(),
             })
             .collect()
     };
-    let renames = |renames: Vec<(PathBuf, String)>| {
+    let renames = |kind: Kind, renames: Vec<(PathBuf, String)>| {
         renames
             .into_iter()
             .map(|(path, to)| Rename {
                 path: vault.display(&path),
                 to,
                 note: rename::can_rename(&vault, &path).then(|| path.display().to_string()),
+                ignore: check::file_name(&vault, kind, &path).into(),
+            })
+            .collect()
+    };
+    let scenes = |kind: Kind, scenes: Vec<check::SceneRef>| {
+        scenes
+            .into_iter()
+            .map(|scene| CheckedScene {
+                ignore: Suggestion::notes(&vault, kind, [scene.path.as_path()]).into(),
+                path: scene.path.display().to_string(),
+                title: scene.title,
             })
             .collect()
     };
@@ -2417,17 +2496,18 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
                 copy: vault.display(&copy.path),
             })
             .collect(),
-        undocumented: mentions(report.undocumented),
-        ambiguous_links: mentions(report.ambiguous_links),
-        alias_links: mentions(report.alias_links),
-        broken_entries: mentions(report.broken_entries),
-        repeated: report.repeated,
-        misnamed: renames(report.misnamed),
-        drifted: renames(report.drifted),
+        undocumented: mentions(Kind::NoNote, report.undocumented),
+        ambiguous_links: mentions(Kind::AmbiguousLink, report.ambiguous_links),
+        alias_links: mentions(Kind::AliasLink, report.alias_links),
+        broken_entries: mentions(Kind::BrokenEntry, report.broken_entries),
+        repeated: scenes(Kind::Repeated, report.repeated),
+        misnamed: renames(Kind::FileName, report.misnamed),
+        drifted: renames(Kind::Drifted, report.drifted),
         not_on_page: report
             .not_on_page
             .into_iter()
             .map(|(kind, name)| BibleNote {
+                ignore: Suggestion::new(Kind::NotOnPage, [&name]).into(),
                 kind: kind.key().to_string(),
                 name,
             })
@@ -2436,6 +2516,7 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
             .near_misses
             .into_iter()
             .map(|miss| NearMissRef {
+                ignore: miss.suggestion().into(),
                 word: miss.word,
                 term: miss.term,
                 note: miss.note.display().to_string(),
@@ -2444,9 +2525,9 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
                 scenes: miss.scenes.into_iter().collect(),
             })
             .collect(),
-        without_status: report.without_status,
-        without_synopsis: report.without_synopsis,
-        empty_scenes: report.empty_scenes,
+        without_status: scenes(Kind::NoStatus, report.without_status),
+        without_synopsis: scenes(Kind::NoSynopsis, report.without_synopsis),
+        empty_scenes: scenes(Kind::Empty, report.empty_scenes),
         unreadable: report
             .unreadable_frontmatter
             .into_iter()
@@ -2455,7 +2536,54 @@ pub async fn check_project(slug: String, state: State<'_, AppState>) -> CmdResul
                 error,
             })
             .collect(),
+        conflicts: report
+            .conflicts
+            .into_iter()
+            .map(|conflict| TimeConflict {
+                ignore: conflict.suggestion(&vault).into(),
+                kind: conflict.kind.key().to_string(),
+                character: conflict.character.title,
+                note: conflict.character.path.display().to_string(),
+                scenes: conflict
+                    .scenes
+                    .into_iter()
+                    .map(|scene| ConflictScene {
+                        path: scene.path.display().to_string(),
+                        title: scene.title,
+                        at: scene.at,
+                        location: scene.location,
+                    })
+                    .collect(),
+                turn: conflict.turn,
+            })
+            .collect(),
+        ignored: report
+            .ignored
+            .into_iter()
+            .map(|ignored| IgnoredSuggestion {
+                what: ignored.what,
+                ignore: ignored.suggestion.into(),
+            })
+            .collect(),
     })
+}
+
+/// Ignores suggestions Check made about a world, so it doesn't make them again, or with `ignore`
+/// false, lets it.
+#[tauri::command]
+pub async fn ignore_suggestions(
+    slug: String,
+    suggestions: Vec<SuggestionRef>,
+    ignore: bool,
+    state: State<'_, AppState>,
+) -> CmdResult<()> {
+    let (vault, project) = state.project(&slug)?;
+    let suggestions = suggestions
+        .into_iter()
+        .map(|suggestion| Suggestion::from_key(&suggestion.kind, suggestion.about))
+        .collect::<anyhow::Result<Vec<_>>>()
+        .or_message()?;
+    ignored::ignore(&vault, &project.slug, &suggestions, ignore).or_message()
 }
 
 #[derive(Serialize)]

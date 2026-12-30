@@ -80,6 +80,7 @@ fn main() {
             commands::fill_in_from_git,
             commands::book_progress,
             commands::check_project,
+            commands::ignore_suggestions,
             commands::book_timeline,
             commands::world_timeline,
             commands::compile_book,

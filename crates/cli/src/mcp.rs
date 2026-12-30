@@ -248,7 +248,9 @@ fn tools() -> Vec<Value> {
             "Check a world",
             "A project's world-bible gaps and loose ends: links to notes that don't exist yet, \
              notes never mentioned in a scene, contents that don't match the scenes, scenes \
-             missing a status or synopsis, and spellings close to a world-bible name.",
+             missing a status or synopsis, spellings close to a world-bible name, and times that \
+             seem to disagree. All are suggestions: `ignored` lists those the writer has chosen to \
+             ignore, so don't raise them.",
             schema(
                 json!({ "project": project("The project (default: the only one).") }),
                 &[],

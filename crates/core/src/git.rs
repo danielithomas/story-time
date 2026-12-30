@@ -16,6 +16,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 
 use crate::config::{self, CONFIG_FILE, META_DIR};
 use crate::history::{History, Snapshot};
+use crate::ignored::IGNORED_FILE;
 use crate::note::Note;
 use crate::scaffold::{BUILD_IGNORE, LOG_MERGE, add_line};
 use crate::text::name_from_file;
@@ -211,13 +212,13 @@ const NAMED: usize = 3;
 /// named in the body when the subject can't name them all. A deleted note is named as it was in
 /// the last commit.
 fn message(vault: &Vault, changed: &[(&str, &str)]) -> (String, Option<String>) {
-    let config = format!("{META_DIR}/{CONFIG_FILE}");
+    let settings_files = [CONFIG_FILE, IGNORED_FILE].map(|file| format!("{META_DIR}/{file}"));
     let templates = format!("{}/", vault.config.templates_dir.trim_end_matches('/'));
     let mut notes: Vec<String> = Vec::new();
     let (mut settings, mut others) = (false, false);
     for &(status, path) in changed {
         let hidden = path.split('/').any(|part| part.starts_with('.'));
-        if path == config {
+        if settings_files.iter().any(|file| file == path) {
             settings = true;
         } else if path.ends_with(".md") && !hidden && !path.starts_with(&templates) {
             let file = vault.root.join(path);

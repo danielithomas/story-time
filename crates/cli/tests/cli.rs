@@ -457,6 +457,46 @@ fn renames_notes_and_the_links_to_them() {
 }
 
 #[test]
+fn leaves_out_what_the_writer_ignores() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    ok(root, &["init", "--example"]);
+    let timeline = root.join("example-world/bible/example-world-timeline.md");
+    let text = fs::read_to_string(&timeline).unwrap();
+    fs::write(&timeline, text + "- Day 1, noon: the writer dies\n").unwrap();
+    let json =
+        || -> serde_json::Value { serde_json::from_str(&ok(root, &["check", "--json"])).unwrap() };
+    let report = json();
+    assert_eq!(report["clean"], false);
+    let conflicts = report["conflicts"].as_array().unwrap();
+    assert!(!conflicts.is_empty());
+    assert_eq!(conflicts[0]["kind"], "after-death");
+    assert_eq!(conflicts[0]["character"], "The Writer");
+    let text = ok(root, &["check"]);
+    assert!(
+        text.contains("seems to be told by The Writer after their death"),
+        "{text}"
+    );
+
+    let entries: String = conflicts
+        .iter()
+        .map(|conflict| conflict["scenes"][0]["path"].as_str().unwrap())
+        .map(|path| Path::new(path).file_stem().unwrap().to_string_lossy())
+        .map(|scene| format!("[\"the-writer\", \"a-tour-of-story-time/{scene}\"],\n"))
+        .collect();
+    let list = format!("[example-world]\nafter-death = [\n{entries}]\n");
+    fs::write(root.join(".story-time/ignored.toml"), list).unwrap();
+    let report = json();
+    assert_eq!(report["clean"], true, "{report}");
+    assert_eq!(report["ignored"].as_array().unwrap().len(), conflicts.len());
+    let text = ok(root, &["check"]);
+    assert!(
+        text.contains("Nothing to report.") && text.contains("not shown"),
+        "{text}"
+    );
+}
+
+#[test]
 fn reports_as_json() {
     let dir = TempDir::new().unwrap();
     let root = dir.path();

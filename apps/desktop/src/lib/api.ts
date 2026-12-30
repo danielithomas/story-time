@@ -36,6 +36,7 @@ import type {
   ShelfPlace,
   StartedInfo,
   StartingPlaces,
+  Suggestion,
   SyncedInfo,
   TimelineView,
   TodayInfo,
@@ -154,6 +155,9 @@ export const api = {
   bookProgress: (slug: string, book: string | null, days: number) =>
     invoke<BookProgress>("book_progress", { slug, book, days }),
   checkProject: (slug: string) => invoke<CheckReport>("check_project", { slug }),
+  /** Ignores suggestions Check made about a world, or with `ignore` false, lets it make them again. */
+  ignoreSuggestions: (slug: string, suggestions: Suggestion[], ignore: boolean) =>
+    invoke<void>("ignore_suggestions", { slug, suggestions, ignore }),
   bookTimeline: (slug: string, book: string | null) => invoke<TimelineView>("book_timeline", { slug, book }),
   worldTimeline: (slug: string) => invoke<WorldTimeline>("world_timeline", { slug }),
   compileBook: (slug: string, book: string | null, format: string) =>
