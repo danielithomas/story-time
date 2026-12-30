@@ -1153,7 +1153,7 @@ pub fn choices() -> Choices {
         formats: Format::ALL
             .map(|format| Choice {
                 key: format.key().into(),
-                label: format.key().to_uppercase(),
+                label: format.name().into(),
                 detail: format.describe().into(),
             })
             .into(),

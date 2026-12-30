@@ -159,6 +159,8 @@ async function snapshotTour(dir: string) {
     ["progress", () => (app.view = "progress")],
     ["check", () => (app.view = "check")],
     ["ideas", () => (app.view = "ideas")],
+    ["export", () => document.querySelector(".top .right details")?.setAttribute("open", "")],
+    ["exported", () => document.querySelector<HTMLElement>(".top .right .menu-items button")?.click()],
     ["settings", () => (app.view = "settings")],
     ["new-project", () => openNewProject()],
     [

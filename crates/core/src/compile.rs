@@ -1,5 +1,6 @@
-//! Stitching a book's scenes into one manuscript, and exporting it with pandoc. A Word document is
-//! in standard manuscript format, for submissions (`submission.rs`).
+//! Stitching a book's scenes into one manuscript, and writing it out. Markdown and Word need nothing
+//! else installed, and a Word document is in standard manuscript format, for submissions
+//! (`submission.rs`); the other formats are pandoc's.
 
 use std::fs;
 use std::io::{self, Write};
@@ -7,7 +8,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::LazyLock;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
 
 use crate::config::Config;
@@ -27,11 +28,11 @@ pub enum Format {
 
 impl Format {
     pub const ALL: [Format; 5] = [
-        Format::Markdown,
         Format::Docx,
         Format::Epub,
-        Format::Html,
         Format::Pdf,
+        Format::Html,
+        Format::Markdown,
     ];
 
     /// Also the file extension.
@@ -51,19 +52,34 @@ impl Format {
             .find(|format| format.key().eq_ignore_ascii_case(key))
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Markdown => "Markdown",
+            Format::Docx => "Word document",
+            Format::Epub => "E-book (EPUB)",
+            Format::Html => "Web page",
+            Format::Pdf => "PDF",
+        }
+    }
+
     pub fn describe(self) -> &'static str {
         match self {
-            Format::Markdown => "one Markdown file (no extra software needed)",
-            Format::Docx => "Word document, via pandoc",
-            Format::Epub => "e-book, via pandoc",
-            Format::Html => "web page, via pandoc",
-            Format::Pdf => "PDF, via pandoc and a LaTeX engine",
+            Format::Markdown => "One plain-text file",
+            Format::Docx => "Standard manuscript format, for editors and agents",
+            Format::Epub => "For an e-reader or phone. Needs pandoc installed",
+            Format::Html => "For a web browser. Needs pandoc installed",
+            Format::Pdf => "Needs pandoc and LaTeX, or save the Word document as a PDF",
         }
     }
 }
 
+/// A book's scenes ready to be set out: the placed ones, in the order the contents list them, with
+/// notes-to-self removed. Unplaced scenes, scenes with no words yet, and the chapters and parts
+/// they leave empty are left out.
 pub struct Manuscript {
-    pub markdown: String,
+    pub parts: Vec<Part>,
+    /// Whether the contents divide the book into parts, even if some are empty.
+    pub has_parts: bool,
     pub chapters: usize,
     pub scenes: usize,
     pub words: usize,
@@ -71,57 +87,83 @@ pub struct Manuscript {
     pub skipped: Vec<String>,
 }
 
+pub struct Part {
+    pub title: Option<String>,
+    pub chapters: Vec<Chapter>,
+}
+
+pub struct Chapter {
+    pub heading: String,
+    /// Each scene's Markdown.
+    pub scenes: Vec<String>,
+}
+
 /// The scene break between the scenes of a chapter.
 const SCENE_BREAK: &str = "***";
 
-/// The placed scenes in the order the contents list them, with notes-to-self removed: a heading
-/// for each part and chapter, and a scene break between the scenes of a chapter. Unplaced scenes,
-/// and scenes with no words yet, are left out.
-pub fn manuscript(book: &Book, author: Option<&str>) -> Result<Manuscript> {
-    let contents = book.contents()?;
-    let mut markdown = format!("---\ntitle: \"{}\"\n", yaml_escape(&book.title()));
-    if let Some(author) = author {
-        markdown.push_str(&format!("author: \"{}\"\n", yaml_escape(author)));
-    }
-    markdown.push_str("---\n\n");
-    let chapter_heading = if contents.has_parts() { "##" } else { "#" };
-    let (mut chapters, mut scenes, mut words, mut skipped) = (0, 0, 0, Vec::new());
-    for part in &contents.parts {
-        let mut text = String::new();
-        for chapter in &part.chapters {
-            let mut included = Vec::new();
-            for scene in &chapter.scenes {
-                if scene.words == 0 {
-                    skipped.push(scene.note.name.clone());
-                } else {
-                    included.push(scene_text(scene));
-                    words += scene.words;
+impl Manuscript {
+    pub fn of(book: &Book) -> Result<Manuscript> {
+        let contents = book.contents()?;
+        let mut manuscript = Manuscript {
+            parts: Vec::new(),
+            has_parts: contents.has_parts(),
+            chapters: 0,
+            scenes: 0,
+            words: 0,
+            skipped: Vec::new(),
+        };
+        for part in &contents.parts {
+            let mut chapters = Vec::new();
+            for chapter in &part.chapters {
+                let mut scenes = Vec::new();
+                for scene in &chapter.scenes {
+                    if scene.words == 0 {
+                        manuscript.skipped.push(scene.note.name.clone());
+                    } else {
+                        scenes.push(scene_text(scene));
+                        manuscript.words += scene.words;
+                    }
+                }
+                if !scenes.is_empty() {
+                    manuscript.scenes += scenes.len();
+                    chapters.push(Chapter {
+                        heading: chapter.heading(),
+                        scenes,
+                    });
                 }
             }
-            if included.is_empty() {
-                continue;
+            if !chapters.is_empty() {
+                manuscript.chapters += chapters.len();
+                manuscript.parts.push(Part {
+                    title: part.title.clone(),
+                    chapters,
+                });
             }
-            text.push_str(&format!("{chapter_heading} {}\n\n", chapter.heading()));
-            text.push_str(&included.join(&format!("\n{SCENE_BREAK}\n\n")));
-            text.push('\n');
-            chapters += 1;
-            scenes += included.len();
         }
-        if text.is_empty() {
-            continue;
-        }
-        if let Some(title) = &part.title {
-            markdown.push_str(&format!("# {title}\n\n"));
-        }
-        markdown.push_str(&text);
+        Ok(manuscript)
     }
-    Ok(Manuscript {
-        markdown: format!("{}\n", markdown.trim_end()),
-        chapters,
-        scenes,
-        words,
-        skipped,
-    })
+
+    /// The manuscript as one Markdown file: a heading for each part and chapter, and a scene break
+    /// between the scenes of a chapter.
+    pub fn markdown(&self, title: &str, author: Option<&str>) -> String {
+        let mut out = format!("---\ntitle: \"{}\"\n", yaml_escape(title));
+        if let Some(author) = author {
+            out.push_str(&format!("author: \"{}\"\n", yaml_escape(author)));
+        }
+        out.push_str("---\n\n");
+        let chapter_heading = if self.has_parts { "##" } else { "#" };
+        for part in &self.parts {
+            if let Some(title) = &part.title {
+                out.push_str(&format!("# {title}\n\n"));
+            }
+            for chapter in &part.chapters {
+                out.push_str(&format!("{chapter_heading} {}\n\n", chapter.heading));
+                out.push_str(&chapter.scenes.join(&format!("\n{SCENE_BREAK}\n\n")));
+                out.push('\n');
+            }
+        }
+        format!("{}\n", out.trim_end())
+    }
 }
 
 /// A scene's prose, without the title heading its note opens with: the contents give the
@@ -137,16 +179,32 @@ pub(crate) fn scene_text(scene: &Scene) -> String {
 
 static STRUCTURAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:#{1,6}\s|>|\||(?:[-*+]|\d+[.)])\s)").unwrap());
+/// What can go on in the indented lines after it: a list item or a footnote.
+static CONTINUED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:(?:[-*+]|\d+[.)])\s|\[\^[^\]]+\]:)").unwrap());
 
-/// Obsidian shows every line break, but pandoc joins adjacent lines into one paragraph. In
+/// Obsidian shows every line break, but Markdown joins adjacent lines into one paragraph. In
 /// fiction a line break almost always means a new paragraph, so consecutive prose lines are
-/// separated with a blank line; lists, quotes, tables and headings are left alone. Runs of blank
-/// lines (often left where comments were removed) collapse to one.
+/// separated with a blank line; lists, quotes, tables and headings are left alone. A paragraph
+/// indented by hand, as on a typewriter, loses its indent, which Markdown would take for code.
+/// Runs of blank lines (often left where comments were removed) collapse to one.
 fn paragraphs(text: &str) -> String {
+    let mut continued = false;
+    let lines: Vec<&str> = text
+        .lines()
+        .map(|line| {
+            let indented = line.starts_with([' ', '\t']);
+            if line.trim().is_empty() || (indented && continued) {
+                return line;
+            }
+            let line = line.trim_start();
+            continued = CONTINUED.is_match(line);
+            line
+        })
+        .collect();
     let is_prose = |line: &str| {
         !line.trim().is_empty() && !line.starts_with([' ', '\t']) && !STRUCTURAL.is_match(line)
     };
-    let lines: Vec<&str> = text.lines().collect();
     let mut out = String::with_capacity(text.len() + lines.len());
     for (i, line) in lines.iter().enumerate() {
         if line.trim().is_empty() && (out.is_empty() || out.ends_with("\n\n")) {
@@ -168,83 +226,61 @@ fn paragraphs(text: &str) -> String {
 /// format, for sending to editors and agents; the others have a plain title block. Refused if the
 /// book's contents have no scenes with words in them yet.
 pub fn write(book: &Book, config: &Config, format: Format, out: &Path) -> Result<Manuscript> {
-    let details = submission::Details::of(config);
-    let manuscript = match format {
-        Format::Docx => submission::markdown(book, &details)?,
-        _ => manuscript(book, config.author.as_deref())?,
-    };
+    let manuscript = Manuscript::of(book)?;
     if manuscript.scenes == 0 {
         bail!(
             "{} has no scenes with words in them in its contents yet",
             book.title()
         );
     }
-    if format != Format::Docx {
-        export(&manuscript.markdown, out, format, None)?;
-        return Ok(manuscript);
-    }
-    let reference = submission::reference(
-        &pandoc_data("reference.docx", format)?,
-        &details,
-        &book.title(),
-    )?;
-    let name = out.file_name().unwrap_or_default().to_string_lossy();
-    let reference_path = out.with_file_name(format!(".{name}.reference.docx"));
     if let Some(parent) = out.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
-    fs::write(&reference_path, reference)
-        .with_context(|| format!("writing {}", reference_path.display()))?;
-    let exported = export(&manuscript.markdown, out, format, Some(&reference_path));
-    fs::remove_file(&reference_path).ok();
-    exported?;
+    let markdown = || manuscript.markdown(&book.title(), config.author.as_deref());
+    match format {
+        Format::Markdown => save(out, markdown().as_bytes())?,
+        Format::Docx => {
+            let details = submission::Details::of(config);
+            save(out, &submission::document(book, &manuscript, &details)?)?;
+        }
+        Format::Epub | Format::Html | Format::Pdf => pandoc(&markdown(), out, format)?,
+    }
     Ok(manuscript)
 }
 
-/// One of pandoc's own data files, such as its default reference document.
-fn pandoc_data(name: &str, format: Format) -> Result<Vec<u8>> {
-    let output = match crate::system::command("pandoc")
-        .args(["--print-default-data-file", name])
-        .output()
-    {
-        Ok(output) => output,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!(
-            "{} output needs pandoc (https://pandoc.org); install it or use --format md",
-            format.key()
-        ),
-        Err(e) => return Err(e).context("starting pandoc"),
-    };
-    if !output.status.success() {
-        bail!(
-            "pandoc failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(output.stdout)
+fn save(out: &Path, content: &[u8]) -> Result<()> {
+    fs::write(out, content).map_err(|e| {
+        // Word keeps the document it has open to itself (ERROR_SHARING_VIOLATION).
+        if cfg!(windows) && e.raw_os_error() == Some(32) {
+            anyhow!(
+                "{} is open in another program, such as Word: close it there and try again",
+                out.display()
+            )
+        } else {
+            anyhow!(e).context(format!("writing {}", out.display()))
+        }
+    })
 }
 
-/// Writes the manuscript to `out`: directly for Markdown, otherwise through pandoc, styled after
-/// `reference` if given.
-pub fn export(markdown: &str, out: &Path, format: Format, reference: Option<&Path>) -> Result<()> {
-    if let Some(parent) = out.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-    }
-    if format == Format::Markdown {
-        return fs::write(out, markdown).with_context(|| format!("writing {}", out.display()));
-    }
-    let mut command = crate::system::command("pandoc");
-    command
+/// Has pandoc write the manuscript to `out`.
+fn pandoc(markdown: &str, out: &Path, format: Format) -> Result<()> {
+    let mut pandoc = match crate::system::command("pandoc")
         .args(["--from", "markdown", "--standalone", "--output"])
-        .arg(out);
-    if let Some(reference) = reference {
-        command.arg("--reference-doc").arg(reference);
-    }
-    let mut pandoc = match command.stdin(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+        .arg(out)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
         Ok(child) => child,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             bail!(
-                "{} output needs pandoc (https://pandoc.org); install it or use --format md",
-                format.key()
+                "making {} needs pandoc, a free program that isn't on this computer \
+                 (https://pandoc.org). A Word document needs nothing else installed",
+                match format {
+                    Format::Epub => "an e-book",
+                    Format::Html => "a web page",
+                    _ => "a PDF",
+                }
             )
         }
         Err(e) => return Err(e).context("starting pandoc"),
@@ -283,6 +319,16 @@ mod tests {
         assert_eq!(
             paragraphs(text),
             "First line.\n\nSecond line.\n\n- item one\n- item two\n> quoted\n> more\n*Italic opening.*\n\nNext.\n\n***\n\nAfter the break.\n"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_indented_by_hand_is_still_a_paragraph() {
+        assert_eq!(
+            paragraphs(
+                "\tShe landed.\n\tIt rained.\n\n    Then:\n- one\n  - within\n\n  more\nDone."
+            ),
+            "She landed.\n\nIt rained.\n\nThen:\n- one\n  - within\n\n  more\nDone.\n"
         );
     }
 
@@ -326,9 +372,9 @@ mod tests {
             .unwrap();
         }
         let book = Book::load(&book.dir, &project.slug).unwrap().unwrap();
-        let built = manuscript(&book, Some("A. Writer")).unwrap();
+        let built = Manuscript::of(&book).unwrap();
         assert_eq!(
-            built.markdown,
+            built.markdown(&book.title(), Some("A. Writer")),
             "---\ntitle: \"Sample Story\"\nauthor: \"A. Writer\"\n---\n\n# Chapter 1\n\nShe landed.\n\nIt rained.\n\n***\n\nDawn came.\n\n# Chapter 2\n\nDark.\n"
         );
         assert_eq!((built.chapters, built.scenes, built.words), (2, 3, 7));
@@ -340,7 +386,7 @@ mod tests {
         fs::write(&book.note.path, set_section(&content, "Contents", &lines)).unwrap();
         let book = Book::load(&book.dir, &project.slug).unwrap().unwrap();
         assert_eq!(
-            manuscript(&book, None).unwrap().markdown,
+            Manuscript::of(&book).unwrap().markdown(&book.title(), None),
             "---\ntitle: \"Sample Story\"\n---\n\n# Part One\n\n## The Landing\n\nShe landed.\n\nIt rained.\n\n## Chapter 1\n\nDawn came.\n\n# Part Two\n\n## Chapter 2\n\nDark.\n"
         );
     }
