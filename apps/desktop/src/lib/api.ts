@@ -67,10 +67,17 @@ export const api = {
   syncPush: () => invoke<boolean>("sync_push"),
   pushInBackground: () => invoke<void>("push_in_background"),
   waitingNotes: () => invoke<WaitingNote[]>("waiting_notes"),
-  compareVersions: (path: string) => invoke<Compared>("compare_versions", { path }),
-  combineVersions: (path: string, baseHash: string, properties: string[], picks: Pick[]) =>
-    invoke<void>("combine_versions", { path, baseHash, properties, picks }),
-  decideVersion: (path: string, useOther: boolean) => invoke<void>("decide_version", { path, useOther }),
+  compareVersions: (path: string, copy: string | null) => invoke<Compared>("compare_versions", { path, copy }),
+  combineVersions: (args: {
+    path: string;
+    copy: string | null;
+    baseHash: string;
+    otherHash: string;
+    properties: string[];
+    picks: Pick[];
+  }) => invoke<void>("combine_versions", args),
+  decideVersion: (path: string, copy: string | null, useOther: boolean) =>
+    invoke<void>("decide_version", { path, copy, useOther }),
   cloneBookshelf: (address: string, place: string) => invoke<VaultInfo>("clone_bookshelf", { address, place }),
   choices: () => invoke<Choices>("choices"),
   listProjects: () => invoke<ProjectSummary[]>("list_projects"),

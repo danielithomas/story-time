@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::copies::{self, Copy};
 use crate::links::{LinkIndex, Resolution, links};
 use crate::note::{Note, PropertyValue, section};
 use crate::project::{BOOKS_HEADING, NoteKind, Project};
@@ -53,6 +54,9 @@ pub struct Report {
     pub without_synopsis: Vec<String>,
     pub empty_scenes: Vec<String>,
     pub unreadable_frontmatter: Vec<(PathBuf, String)>,
+    /// Second copies of the project's notes that cloud storage made, waiting for the writer to
+    /// choose between the versions. Nothing else here looks at them.
+    pub copies: Vec<Copy>,
 }
 
 impl Report {
@@ -70,13 +74,17 @@ impl Report {
             && self.without_synopsis.is_empty()
             && self.empty_scenes.is_empty()
             && self.unreadable_frontmatter.is_empty()
+            && self.copies.is_empty()
     }
 }
 
 pub fn check(vault: &Vault, project: &Project) -> Result<Report> {
     let index = LinkIndex::build(vault)?;
     let books = project.books()?;
-    let mut report = Report::default();
+    let mut report = Report {
+        copies: copies::under(&project.dir)?,
+        ..Report::default()
+    };
     let mut broken = HashSet::new();
     let listed = section(&project.note.body, BOOKS_HEADING).unwrap_or_default();
     for link in links(&listed.join("\n")) {
@@ -291,6 +299,8 @@ fn misnamed(dir: &Path) -> Result<Vec<(PathBuf, String)>> {
         }
         if path.is_dir() {
             found.extend(misnamed(&path)?);
+        } else if copies::original(&path).is_some() {
+            // The service named it, and it goes once the writer has chosen.
         } else if let Some(name) = suggested_name(&path) {
             found.push((path, name));
         }

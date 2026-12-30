@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use crate::contents::{self, Spot};
+use crate::copies;
 use crate::home::Home;
 use crate::links::{self, LinkIndex, Moves, Resolution};
 use crate::note::{
@@ -69,6 +70,7 @@ pub fn delete(
             vault.display(path)
         );
     };
+    copies::ensure_none(path)?;
     let name = Note::load(path)?.title();
     if let Home::Scene { book, .. } = &home {
         contents::move_scene(vault, book, &book.hash, path, &Spot::Unplaced)?;
@@ -106,6 +108,9 @@ pub fn delete_chapter_and_scenes(
                 .collect()
         })
         .unwrap_or_default();
+    for (path, _) in &scenes {
+        copies::ensure_none(path)?;
+    }
     let deleted = contents::delete_chapter(book, base_hash, chapter)?;
     let mut names = Vec::new();
     for (path, name) in scenes {
@@ -143,6 +148,7 @@ pub fn cut(vault: &Vault, path: &Path) -> Result<Relocated> {
             vault.display(&other)
         );
     }
+    copies::ensure_none(path)?;
     contents::move_scene(vault, &book, &book.hash, path, &Spot::Unplaced)?;
     relocate(vault, path, &to)
 }
@@ -175,6 +181,7 @@ pub fn use_scrap(vault: &Vault, path: &Path, book: &Book, name: Option<&str>) ->
             project.title()
         );
     }
+    copies::ensure_none(path)?;
     let was_scene = note.frontmatter.str("type").as_deref() == Some("scene");
     let Some(given) = name.map(str::to_string).or_else(|| note.given_name()) else {
         bail!("give the scrap a name to use it as a scene");
@@ -298,6 +305,7 @@ pub fn delete_book(
     let title = book.title();
     let mut kept = 0;
     if !with_scenes {
+        copies::ensure_none(&book.scenes_dir())?;
         let scenes = book.scenes()?;
         let others: Vec<PathBuf> = markdown_files(&project.dir)?
             .into_iter()

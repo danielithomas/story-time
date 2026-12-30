@@ -58,16 +58,22 @@ export interface SyncedInfo {
 }
 
 /** A note changed here and on another computer, waiting for the writer to choose a version. */
+/** A note with two versions. One with several copies is listed once for each. */
 export interface WaitingNote {
   path: string;
   title: string;
+  /** Where the other version is, if cloud storage kept it in a second copy; else it's in the history. */
+  copy: string | null;
+  /** The cloud storage service, if its folder's name says which it is. */
+  service: string | null;
 }
 
-/** A change recorded in the bookshelf's history. */
 /** Two versions of a note compared: this computer's ("here") and another computer's. */
 export interface Compared {
   /** Identifies this computer's version as it was compared. */
   hash: string;
+  /** Identifies the other version, which cloud storage may still change. */
+  otherHash: string;
   properties: PropertyDifference[];
   parts: ComparedPart[];
 }
@@ -357,6 +363,8 @@ export interface BookProgress {
 }
 
 export interface CheckReport {
+  /** Notes with a second copy that cloud storage kept: the note's full path, and the copy's on the bookshelf. */
+  copies: { note: string; title: string; copy: string }[];
   undocumented: { name: string; sources: string[] }[];
   ambiguousLinks: { name: string; sources: string[] }[];
   aliasLinks: { name: string; sources: string[] }[];

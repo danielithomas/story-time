@@ -10,7 +10,8 @@ use anyhow::{Context, Result, bail};
 use crate::note::{Note, split_frontmatter};
 use crate::project::{BIBLE_DIR, BOOKS_DIR, NoteKind, Project, RESEARCH_DIR, SCRATCHPAD_DIR};
 use crate::scratchpad;
-use crate::vault::{Vault, canonical, files_under, is_note};
+use crate::text::natural_cmp;
+use crate::vault::{Vault, canonical, markdown_files};
 
 /// What a note is, from where it sits on the bookshelf, and the project and book it belongs to,
 /// by their slugs.
@@ -102,8 +103,10 @@ fn read_notes(vault: &Vault, project: Option<&Project>) -> Result<Vec<(Listed, S
     let dir = project.map_or(vault.root.as_path(), |project| project.dir.as_path());
     let templates = vault.templates_dir();
     let mut found = Vec::new();
-    for path in files_under(dir)? {
-        if !is_note(&path) || path.starts_with(&templates) {
+    let mut paths = markdown_files(dir)?;
+    paths.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
+    for path in paths {
+        if path.starts_with(&templates) {
             continue;
         }
         found.push(read(vault, &path)?);

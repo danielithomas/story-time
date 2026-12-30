@@ -45,6 +45,29 @@
     });
   });
 
+  /** What each version is called. Which computer wrote a copy that cloud storage kept isn't known. */
+  const words = $derived(
+    app.compare?.copy
+      ? {
+          why: "This note was changed in two places at once, so your cloud storage kept a second copy of it.",
+          here: "This note",
+          other: "The copy",
+          both: "This note's, then the copy's, to edit together afterwards",
+          missing: "Not in the copy",
+          missingHere: "Not in this note",
+          after: "The version you save replaces this note. Any version you don't keep whole goes to the trash.",
+        }
+      : {
+          why: "This note was changed here and on another computer before they synced.",
+          here: "Here",
+          other: "On the other computer",
+          both: "This computer's, then the other's, to edit together afterwards",
+          missing: "Not on the other computer",
+          missingHere: "Not here",
+          after: "The version you save replaces this note on every computer. Both versions stay in the history.",
+        },
+  );
+
   let unfolded = $state<number[]>([]);
   const count = $derived(app.compare?.picks.length ?? 0);
   const properties = $derived(app.compare?.compared.properties ?? []);
@@ -85,15 +108,14 @@
         <header>
           <h2>Two versions of {app.doc.title}</h2>
           <p>
-            This note was changed here and on another computer before they synced. Choose what to keep where they differ;
-            everything else reads the same in both. {summary}
+            {words.why} Choose what to keep where they differ; everything else reads the same in both. {summary}
           </p>
           <div class="tools">
-            <span class="key"><mark class="here">Here</mark> <mark class="other">On the other computer</mark></span>
+            <span class="key"><mark class="here">{words.here}</mark> <mark class="other">{words.other}</mark></span>
             <span class="spacer"></span>
             <span class="muted">Take everything from</span>
-            <button class="btn" onclick={() => takeAll("here")}>Here</button>
-            <button class="btn" onclick={() => takeAll("other")}>The other computer</button>
+            <button class="btn" onclick={() => takeAll("here")}>{words.here}</button>
+            <button class="btn" onclick={() => takeAll("other")}>{app.compare.copy ? words.other : "The other computer"}</button>
           </div>
         </header>
 
@@ -106,12 +128,12 @@
                 <span class="name">{label(difference.key)}</span>
                 <label class="option" class:picked={!takesOther}>
                   <input type="radio" name="property-{difference.key}" checked={!takesOther} onchange={() => takeProperty(difference.key, false)} />
-                  <span class="who">Here</span>
+                  <span class="who">{words.here}</span>
                   <span class="value" class:none={difference.here === null}>{shown(difference.here) ?? "Not set"}</span>
                 </label>
                 <label class="option" class:picked={takesOther}>
                   <input type="radio" name="property-{difference.key}" checked={takesOther} onchange={() => takeProperty(difference.key, true)} />
-                  <span class="who">On the other computer</span>
+                  <span class="who">{words.other}</span>
                   <span class="value" class:none={difference.other === null}>{shown(difference.other) ?? "Not set"}</span>
                 </label>
               </div>
@@ -139,27 +161,27 @@
                 <span class="number">{part.n + 1} of {count}</span>
                 <label class="option" class:picked={choice === "here"}>
                   <input type="radio" name="difference-{part.n}" checked={choice === "here"} onchange={() => pick(part.n, "here")} />
-                  <span class="who">Here</span>
+                  <span class="who">{words.here}</span>
                   {#if part.here.length}
                     <span class="text">{@render prose(part.here, "here")}</span>
                   {:else}
-                    <span class="text none">Not here</span>
+                    <span class="text none">{words.missingHere}</span>
                   {/if}
                 </label>
                 <label class="option" class:picked={choice === "other"}>
                   <input type="radio" name="difference-{part.n}" checked={choice === "other"} onchange={() => pick(part.n, "other")} />
-                  <span class="who">On the other computer</span>
+                  <span class="who">{words.other}</span>
                   {#if part.other.length}
                     <span class="text">{@render prose(part.other, "other")}</span>
                   {:else}
-                    <span class="text none">Not on the other computer</span>
+                    <span class="text none">{words.missing}</span>
                   {/if}
                 </label>
                 {#if part.here.length && part.other.length}
                   <label class="option" class:picked={choice === "both"}>
                     <input type="radio" name="difference-{part.n}" checked={choice === "both"} onchange={() => pick(part.n, "both")} />
                     <span class="who">Both</span>
-                    <span class="hint">This computer's, then the other's, to edit together afterwards</span>
+                    <span class="hint">{words.both}</span>
                   </label>
                 {/if}
               </div>
@@ -169,7 +191,7 @@
       </div>
     </div>
     <footer>
-      <span class="muted">The version you save replaces this note on every computer. Both versions stay in the history.</span>
+      <span class="muted">{words.after}</span>
       <button class="btn" disabled={compare.saving} onclick={closeCompare}>Cancel</button>
       <button class="btn primary" disabled={compare.saving} onclick={saveCompared}>
         {compare.saving ? "Saving…" : "Save this version"}

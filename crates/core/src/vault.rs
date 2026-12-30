@@ -9,6 +9,7 @@ use chrono::NaiveDateTime;
 
 use crate::config::{self, Config, META_DIR};
 use crate::contents::Contents;
+use crate::copies;
 use crate::history::History;
 use crate::project::{Book, Project, RESEARCH_DIR};
 use crate::scratchpad::Scratchpad;
@@ -270,10 +271,12 @@ impl Vault {
         Ok((measured, history))
     }
 
-    /// Every file in the vault outside hidden folders.
+    /// Every file in the vault outside hidden folders, apart from the second copies of notes that
+    /// cloud storage makes.
     pub fn files(&self) -> Result<Vec<PathBuf>> {
         let mut files = Vec::new();
         walk(&self.root, &mut files)?;
+        files.retain(|path| !is_copy(path));
         Ok(files)
     }
 
@@ -299,15 +302,29 @@ pub struct Measured {
     pub words: u64,
 }
 
-/// Markdown files under `dir`, skipping hidden folders. A missing folder has none.
+/// The notes under `dir`, skipping hidden folders and the second copies cloud storage makes
+/// ([`copies`]), which are versions of a note rather than notes. A missing folder has none.
 pub(crate) fn markdown_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = every_note(dir)?;
+    files.retain(|path| !is_copy(path));
+    Ok(files)
+}
+
+/// Every Markdown file under `dir` outside hidden folders, second copies included.
+pub(crate) fn every_note(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     walk(dir, &mut files)?;
     files.retain(|path| is_note(path));
     Ok(files)
 }
 
-/// Every file under `dir` outside hidden folders, in natural order of their paths.
+/// Whether `path` is a second copy of the note beside it.
+fn is_copy(path: &Path) -> bool {
+    is_note(path) && copies::original(path).is_some()
+}
+
+/// Every file under `dir` outside hidden folders, second copies included, in natural order of
+/// their paths.
 pub(crate) fn files_under(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     walk(dir, &mut files)?;
