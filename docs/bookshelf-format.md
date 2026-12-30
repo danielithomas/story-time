@@ -63,6 +63,7 @@ bookshelf/                          one bookshelf per git repository
 - **The timeline** is named after its project, `sample-story-world-timeline.md`, as a flow note is named after its book.
 - **Captured notes** are named by the date and time of capture, `2026-11-05-2109.md`, so captures from different devices never collide.
 - **Renaming** a note changes its name, its file name and every link to it together.
+- **Second copies.** Cloud storage may leave a second copy of a note beside it when it changes in two places at once, such as `arrival-DESKTOP-AB12CD.md`. A file with such a name, beside the note it was made from and going by the same name inside, is another version of that note, not a note.
 
 ## Links
 
