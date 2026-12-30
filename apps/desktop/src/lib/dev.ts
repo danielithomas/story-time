@@ -115,12 +115,14 @@ async function snapshotTour(dir: string) {
       },
     ],
     [
-      "progress",
+      "timeline",
       () => {
         press("keydown", { key: "Escape" });
-        app.view = "progress";
+        app.view = "timeline";
       },
     ],
+    ["timeline-undated", () => document.querySelector(".view")?.scrollTo(0, 1e6)],
+    ["progress", () => (app.view = "progress")],
     ["check", () => (app.view = "check")],
     ["ideas", () => (app.view = "ideas")],
     ["settings", () => (app.view = "settings")],

@@ -34,7 +34,7 @@ import type {
 } from "./types";
 
 /** The views; Settings isn't one of the tabs, and opens from the bookshelf's name or Ctrl+,. */
-export type View = "write" | "board" | "progress" | "check" | "ideas" | "settings";
+export type View = "write" | "board" | "timeline" | "progress" | "check" | "ideas" | "settings";
 
 /** The app's colours: the system's, or always light or dark. Kept for this computer only. */
 export type Theme = "system" | "light" | "dark";
@@ -47,6 +47,7 @@ const TYPEWRITER_KEY = "story-time:typewriter";
 export const VIEWS: { key: View; label: string; needsProject: boolean }[] = [
   { key: "write", label: "Write", needsProject: true },
   { key: "board", label: "Board", needsProject: true },
+  { key: "timeline", label: "Timeline", needsProject: true },
   { key: "progress", label: "Progress", needsProject: true },
   { key: "check", label: "Check", needsProject: true },
   { key: "ideas", label: "Ideas", needsProject: false },
@@ -1165,7 +1166,7 @@ function onKey(event: KeyboardEvent) {
   } else if (mod && event.key === ",") {
     event.preventDefault();
     app.view = "settings";
-  } else if (mod && !event.shiftKey && /^[1-5]$/.test(event.key)) {
+  } else if (mod && !event.shiftKey && /^[1-9]$/.test(event.key) && Number(event.key) <= VIEWS.length) {
     const view = VIEWS[Number(event.key) - 1];
     if (!view.needsProject || app.slug) {
       event.preventDefault();

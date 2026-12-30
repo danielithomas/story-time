@@ -741,6 +741,48 @@ fn keeps_a_history() {
 }
 
 #[test]
+fn shows_the_timeline() {
+    let dir = vault();
+    let root = dir.path();
+    ok(root, &["init", "--example"]);
+    let scenes = root.join("example-world/books/a-tour-of-story-time/scenes");
+    let bible = scenes.join("the-world-bible.md");
+    let text = fs::read_to_string(&bible).unwrap().replace(
+        "when: \"Day 2\"",
+        "when: \"the evening before the bookshelf\"",
+    );
+    fs::write(&bible, text).unwrap();
+
+    let shown = ok(root, &["timeline"]);
+    let lines: Vec<&str> = shown.lines().map(str::trim).collect();
+    let first = lines
+        .iter()
+        .position(|line| line.starts_with("When"))
+        .unwrap();
+    assert!(lines[first + 1].starts_with("Day 0, evening"), "{shown}");
+    assert!(lines[first + 1].contains("The World Bible"), "{shown}");
+    assert!(shown.contains("Told out of order"), "{shown}");
+    assert!(
+        shown.contains("The World Bible (scene 5) happens before"),
+        "{shown}"
+    );
+
+    let json: serde_json::Value = serde_json::from_str(&ok(
+        root,
+        &["timeline", "-b", "A Tour of Story Time", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(json["book"], "a-tour-of-story-time");
+    let placed = json["placed"].as_array().unwrap();
+    assert_eq!(placed[0]["name"], "The World Bible");
+    assert_eq!(placed[0]["at"], "Day 0, evening");
+    assert_eq!(placed[0]["back"], true);
+    assert_eq!(placed[0]["told"], 5);
+    assert_eq!(placed[1]["kind"], "event");
+    assert!(json["undated"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn lists_searches_and_shows_notes() {
     let dir = vault();
     let root = dir.path();
@@ -836,7 +878,7 @@ fn serves_agents_over_mcp() {
         "the notification gets no reply: {replies:?}"
     );
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 10);
+    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 11);
     let found: serde_json::Value =
         serde_json::from_str(replies[2]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(found["results"][0]["name"], "Scenes and Chapters");

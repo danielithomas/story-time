@@ -371,3 +371,30 @@ export type SceneSpot = { before: string } | ScenePlace;
 
 /** Where a moved chapter goes: just before or after another chapter (by index), or first in a part (by index). */
 export type ChapterSpot = { before: number } | { after: number } | { part: number };
+
+/** One thing on the Timeline view: a scene, or an event from the world's timeline note. */
+export interface TimelineItem {
+  kind: "event" | "scene";
+  /** The scene's name, or what happened. */
+  name: string;
+  /** The scene, or the timeline note. */
+  path: string;
+  /** The scene's place in the book's reading order, from 1, and its chapter's heading. */
+  told: number | null;
+  chapter: string | null;
+  /** When it happens, as written, and as Story Time reads it. */
+  when: string | null;
+  at: string | null;
+  approximate: boolean;
+  /** The scene happens before the one told just before it. */
+  back: boolean;
+  /** Why it isn't on the timeline. */
+  reason: string | null;
+}
+
+/** A book's scenes and its world's events in the order they happen, and what can't be placed. */
+export interface TimelineView {
+  note: string;
+  placed: TimelineItem[];
+  undated: TimelineItem[];
+}

@@ -1,6 +1,7 @@
 //! `story-time mcp`: a Model Context Protocol server on standard input and output, for an agent
 //! that helps around the writing but doesn't write it. Its tools capture notes, add research,
-//! and read: listing, searching and reading notes, outlines, word counts, `check` and the ideas.
+//! and read: listing, searching and reading notes, outlines, the timeline, word counts, `check`
+//! and the ideas.
 //! No tool creates, changes, moves or deletes a scene, chapter, world-bible note or story flow,
 //! so an agent that reaches the bookshelf only through this server can't either.
 //!
@@ -26,7 +27,7 @@ const INSTRUCTIONS: &str = "Story Time keeps a writer's bookshelf of Markdown no
 of scenes, each world's bible of characters, locations and world notes, research, scratchpads \
 and an ideas file. It is for a human to write in. You can help around the writing: capture \
 notes the writer dictates, add research with its source, and list, search and read the notes, \
-outlines, word counts, check results and ideas. Nothing here creates, changes, moves or deletes \
+outlines, the timeline, word counts, check results and ideas. Nothing here creates, changes, moves or deletes \
 the story; offer suggestions in your reply instead, for the writer to make.";
 
 /// Answers the client on standard input and output until it closes.
@@ -209,6 +210,21 @@ fn tools() -> Vec<Value> {
             &reads,
         ),
         tool(
+            "timeline",
+            "The world's timeline",
+            "A world's scenes and timeline events in the order they happen, each with its time as \
+             written and as read, where each scene is told in its book (and whether the telling \
+             goes back in time there), and what can't be placed yet, with the reason.",
+            schema(
+                json!({
+                    "project": project("The project (default: the only one)."),
+                    "book": text("Only this book's scenes, with the world's events (default: every book's)."),
+                }),
+                &[],
+            ),
+            &reads,
+        ),
+        tool(
             "stats",
             "Word counts",
             "Every book's words, target and progress, or with a project, its books in detail: \
@@ -328,6 +344,7 @@ fn run(root: &Path, tool: &str, args: &Map<String, Value>) -> Result<String> {
         "list_notes" => reports::notes(&vault, cwd, project)?,
         "search" => reports::search(&vault, cwd, required("query")?, project)?,
         "outline" => reports::outline(&vault, cwd, project, optional("book")?)?,
+        "timeline" => reports::timeline(&vault, cwd, project, optional("book")?)?,
         "stats" => reports::stats(&vault, cwd, project, now)?,
         "today" => reports::today(&vault, now)?,
         "check" => reports::check(&vault, cwd, project)?,
@@ -419,6 +436,7 @@ mod tests {
                 "search",
                 "read_note",
                 "outline",
+                "timeline",
                 "stats",
                 "today",
                 "check",
@@ -502,10 +520,20 @@ mod tests {
                 .len()
                 > 5
         );
-        for tool in ["outline", "stats", "today", "check", "list_ideas"] {
+        for tool in [
+            "outline",
+            "timeline",
+            "stats",
+            "today",
+            "check",
+            "list_ideas",
+        ] {
             let (said, failed) = call_tool(dir.path(), tool, json!({}));
             assert!(!failed, "{tool}: {said}");
             serde_json::from_str::<Value>(&said).unwrap();
         }
+        let (said, _) = call_tool(dir.path(), "timeline", json!({}));
+        let timeline: Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(timeline["placed"][1]["name"], "Welcome to the Example");
     }
 }

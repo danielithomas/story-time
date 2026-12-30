@@ -50,13 +50,14 @@ Every command here only reads, apart from recording word counts in the writing l
 | `story-time search WORDS... [-p PROJECT] --json` | Notes with every word, in any case. A `"quoted phrase"` counts as one word. Results come best first, each with `matches` and `excerpts`. |
 | `story-time show NOTE [--json]` | A note as written, found by name, file name or path. `--json` splits it into `properties` and `body`. |
 | `story-time outline [PROJECT] [-b BOOK] --json` | A book's scenes in order, with status, point of view, location, time, synopsis and words. |
+| `story-time timeline [PROJECT] [-b BOOK] --json` | Scenes and timeline-note events in the order they happen: each scene's `when` as written and as read (`at`), where it's told (`told`, `chapter`), whether the telling goes back in time there (`back`), and what can't be placed yet, with its `reason`. |
 | `story-time stats [PROJECT] --json` | Words, targets and progress for every book, or one project in detail. |
 | `story-time today --json` | Words written today, the daily goal and the streak. |
 | `story-time check [PROJECT] --json` | World-bible gaps: missing notes, names never on the page, near-miss spellings, loose ends. |
 | `story-time ideas --json` | The ideas file's ideas, with the project each became. |
 
-Without `PROJECT`, `outline` and `check` use the only project, and `notes` and `search` cover the whole bookshelf. A project can be named by its title, its folder or part of either.
+Without `PROJECT`, `outline`, `timeline` and `check` use the only project, and `notes` and `search` cover the whole bookshelf. A project can be named by its title, its folder or part of either.
 
 ## Through MCP instead
 
-`story-time mcp` offers the same things as Model Context Protocol tools: `capture_note`, `add_research`, `list_notes`, `search`, `read_note`, `outline`, `stats`, `today`, `check` and `list_ideas`. When those tools are available, use them. They are the boundary the writer chose, and they have no tool that changes the story.
+`story-time mcp` offers the same things as Model Context Protocol tools: `capture_note`, `add_research`, `list_notes`, `search`, `read_note`, `outline`, `timeline`, `stats`, `today`, `check` and `list_ideas`. When those tools are available, use them. They are the boundary the writer chose, and they have no tool that changes the story.

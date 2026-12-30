@@ -12,6 +12,7 @@ use story_time_core::check;
 use story_time_core::ideas;
 use story_time_core::scratchpad::{self, Scratchpad};
 use story_time_core::search;
+use story_time_core::timeline;
 use story_time_core::vault::Measured;
 use story_time_core::{NoteKind, Vault};
 
@@ -67,6 +68,25 @@ pub fn outline(
     let book = project.find_book(book, cwd)?;
     let contents = book.contents()?;
     value(json::outline(vault, &project, &book, &contents))
+}
+
+/// `timeline`: the world's events and scenes in the order they happen, or with a book, the events
+/// and that book's scenes.
+pub fn timeline(
+    vault: &Vault,
+    cwd: &Path,
+    project: Option<&str>,
+    book: Option<&str>,
+) -> Result<Value> {
+    let project = vault.find_project(project, cwd)?;
+    let book = book
+        .map(|book| project.find_book(Some(book), cwd))
+        .transpose()?;
+    let mut world = timeline::timeline(&project)?;
+    if let Some(book) = &book {
+        world.keep_book(&book.slug);
+    }
+    value(json::timeline(vault, &project, book.as_ref(), &world))
 }
 
 /// `today`: words written today against the daily goal, and the streak.

@@ -28,6 +28,7 @@ use story_time_core::search;
 use story_time_core::structures::{self, STRUCTURES};
 use story_time_core::sync;
 use story_time_core::text::thousands;
+use story_time_core::timeline;
 use story_time_core::undo::Undo;
 use story_time_core::upgrade;
 use story_time_core::vault::Measured;
@@ -1905,6 +1906,98 @@ pub struct CheckReport {
     without_synopsis: Vec<String>,
     empty_scenes: Vec<String>,
     unreadable: Vec<Unreadable>,
+}
+
+/// The Timeline view: a book's scenes and the world's events in the order they happen, and what
+/// can't be placed yet.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineView {
+    /// The timeline note, which holds the events.
+    note: String,
+    placed: Vec<TimelineItem>,
+    undated: Vec<TimelineItem>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineItem {
+    /// `event` (a line of the timeline note) or `scene`.
+    kind: &'static str,
+    /// The scene's name, or what happened, as plain text.
+    name: String,
+    /// The scene, or the timeline note.
+    path: String,
+    /// Its place in the book's reading order, from 1, and its chapter's heading.
+    told: Option<usize>,
+    chapter: Option<String>,
+    /// When it happens, as written, and as Story Time reads it.
+    when: Option<String>,
+    at: Option<String>,
+    approximate: bool,
+    /// Whether the scene happens before the one told just before it.
+    back: bool,
+    /// Why it isn't on the timeline.
+    reason: Option<String>,
+}
+
+fn timeline_item(note: &Path, entry: &timeline::Entry) -> TimelineItem {
+    let mut item = TimelineItem {
+        kind: "event",
+        name: String::new(),
+        path: note.display().to_string(),
+        told: None,
+        chapter: None,
+        when: entry.when.clone(),
+        at: None,
+        approximate: false,
+        back: false,
+        reason: None,
+    };
+    match &entry.what {
+        timeline::What::Event { text } => item.name = words::plain_text(text),
+        timeline::What::Scene(scene) => {
+            item.kind = "scene";
+            item.name = scene.name.clone();
+            item.path = scene.path.display().to_string();
+            item.told = scene.told.as_ref().map(|told| told.position);
+            item.chapter = scene.told.as_ref().map(|told| told.chapter.clone());
+        }
+    }
+    item
+}
+
+#[tauri::command]
+pub async fn book_timeline(
+    slug: String,
+    book: Option<String>,
+    state: State<'_, AppState>,
+) -> CmdResult<TimelineView> {
+    let (_vault, project, book) = state.book(&slug, book.as_deref())?;
+    let mut world = timeline::timeline(&project).or_message()?;
+    world.keep_book(&book.slug);
+    let note = project.timeline_path();
+    Ok(TimelineView {
+        placed: world
+            .placed
+            .iter()
+            .map(|placed| TimelineItem {
+                at: Some(placed.at.clone()),
+                approximate: placed.time.approximate,
+                back: placed.back,
+                ..timeline_item(&note, &placed.entry)
+            })
+            .collect(),
+        undated: world
+            .undated
+            .iter()
+            .map(|undated| TimelineItem {
+                reason: Some(undated.reason.clone()),
+                ..timeline_item(&note, &undated.entry)
+            })
+            .collect(),
+        note: note.display().to_string(),
+    })
 }
 
 #[tauri::command]

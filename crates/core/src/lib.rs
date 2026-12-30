@@ -35,9 +35,11 @@ pub mod submission;
 pub mod sync;
 pub mod templates;
 pub mod text;
+pub mod timeline;
 pub mod undo;
 pub mod upgrade;
 pub mod vault;
+pub mod when;
 pub mod words;
 
 pub use project::{Book, Form, NoteKind, Project, Scene};

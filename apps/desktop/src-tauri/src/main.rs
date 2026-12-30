@@ -76,6 +76,7 @@ fn main() {
             commands::fill_in_from_git,
             commands::book_progress,
             commands::check_project,
+            commands::book_timeline,
             commands::compile_book,
             commands::list_ideas,
             commands::capture_idea,
