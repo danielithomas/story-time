@@ -1227,7 +1227,7 @@ fn must_escape(line: &[char], i: usize) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::docx::escape;
+    use crate::text::xml_escape as escape;
     use crate::words;
     use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
     use std::io::Write;

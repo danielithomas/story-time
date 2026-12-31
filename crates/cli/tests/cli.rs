@@ -1062,3 +1062,29 @@ fn a_word_document_becomes_a_book() {
         "{error}"
     );
 }
+
+#[test]
+fn an_e_book_needs_nothing_else_installed() {
+    let dir = vault();
+    let root = dir.path();
+    ok(root, &["init", "--example"]);
+    let output = Command::new(env!("CARGO_BIN_EXE_story-time"))
+        .args([
+            "compile",
+            "example-world",
+            "--format",
+            "epub",
+            "-o",
+            "tour.epub",
+        ])
+        .current_dir(root)
+        .env_remove("STORY_TIME_BOOKSHELF")
+        .env_remove("STORY_TIME_VAULT")
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{error}");
+    let book = fs::read(root.join("tour.epub")).unwrap();
+    assert_eq!(&book[30..58], b"mimetypeapplication/epub+zip");
+}

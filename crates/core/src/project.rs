@@ -167,6 +167,11 @@ impl Form {
         }
     }
 
+    /// Whether it's long enough for a title page of its own and chapters on new pages.
+    pub fn is_long(self) -> bool {
+        matches!(self, Form::Novel | Form::Novella)
+    }
+
     /// The category a piece of this length falls into.
     pub fn for_length(words: u64) -> Form {
         match words {

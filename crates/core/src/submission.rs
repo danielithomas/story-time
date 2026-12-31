@@ -6,16 +6,14 @@
 //! starts a new page a third of the way down; a shorter piece starts beneath the title, with a
 //! centred `#` between its scenes and chapters.
 
-use std::env;
-
 use anyhow::Result;
 use chrono::Utc;
 
 use crate::compile::Manuscript;
 use crate::config::Config;
-use crate::docx::{Body, Package, escape, style};
+use crate::docx::{Body, Package, style};
 use crate::project::{Book, Form};
-use crate::text::thousands;
+use crate::text::{thousands, xml_escape};
 
 /// The paper a manuscript is set for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,17 +36,7 @@ impl Paper {
             let code = code.replace('-', "_");
             code.contains("_US") || code.contains("_CA")
         };
-        let languages = match &config.spelling {
-            Some(languages) if !languages.is_empty() => languages.clone(),
-            _ => ["LC_ALL", "LC_PAPER", "LANG"]
-                .iter()
-                .filter_map(|key| env::var(key).ok())
-                .find(|value| !value.is_empty())
-                // Windows sets none of them, but keeps a regional format of its own.
-                .or_else(crate::system::regional_format)
-                .into_iter()
-                .collect(),
-        };
+        let languages = config.languages(&["LC_ALL", "LC_PAPER", "LANG"]);
         if languages.iter().any(|code| american(code)) {
             Paper::Letter
         } else {
@@ -91,11 +79,6 @@ impl Details {
 /// One inch, the margin all round, in twentieths of a point.
 const INCH: u32 = 1440;
 
-/// Whether a book is long enough for a title page of its own and chapters on new pages.
-fn is_long(book: &Book) -> bool {
-    matches!(book.form(), Some(Form::Novel | Form::Novella))
-}
-
 /// The word count on the first page: to the nearest thousand for a novel or novella, else the
 /// nearest hundred, as editors expect.
 fn about(words: usize, long: bool) -> String {
@@ -137,7 +120,7 @@ const CHAPTER_TOP: &str = "ChapterTop";
 /// The book in standard manuscript format, as the bytes of a Word document.
 pub fn document(book: &Book, manuscript: &Manuscript, details: &Details) -> Result<Vec<u8>> {
     let title = book.title();
-    let long = is_long(book);
+    let long = book.form().is_some_and(Form::is_long);
     let mut body = Body::default();
     first_page(&mut body, &title, manuscript.words, long, details);
     text(&mut body, manuscript, long);
@@ -163,7 +146,7 @@ fn first_page(body: &mut Body, title: &str, words: usize, long: bool, details: &
     let run = |text: &str| {
         format!(
             r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r>"#,
-            escape(text)
+            xml_escape(text)
         )
     };
     body.raw(&line(
@@ -297,9 +280,9 @@ fn styles() -> String {
 fn header(details: &Details, title: &str) -> String {
     let mut text = String::new();
     if let Some(surname) = details.surname() {
-        text.push_str(&format!("{} / ", escape(surname)));
+        text.push_str(&format!("{} / ", xml_escape(surname)));
     }
-    text.push_str(&format!("{} / ", escape(&keyword(title))));
+    text.push_str(&format!("{} / ", xml_escape(&keyword(title))));
     format!(
         r#"<w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">{text}</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
     )
@@ -492,6 +475,7 @@ mod tests {
                 title: Some("Part One".into()),
                 chapters: vec![Chapter {
                     heading: "Chapter 1".into(),
+                    titled: false,
                     scenes: vec![scene.into()],
                 }],
             }],

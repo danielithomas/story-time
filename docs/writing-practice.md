@@ -46,7 +46,7 @@ Revise in passes, from large to small, so you don't polish a scene you later cut
 3. **Copy edit.** Consistency of names, terms and facts (the style sheet, `check`).
 4. **Proofread.**
 
-Reading the book in a different form exposes problems the editor hides. Compile to EPUB and read it on a phone or e-reader (`compile --format epub`), or print a Word copy.
+Reading the book in a different form exposes problems the editor hides. Export it as an e-book and read it on a phone or e-reader (`compile --format epub`), or print a Word copy.
 
 ## 6. Length
 
@@ -78,4 +78,3 @@ Story Time is for a human to write in. Writers use AI tools for many things, and
 Ordered roughly by value for effort:
 
 1. **Desktop app, next steps.** Test the Windows and macOS installers (#13).
-2. **EPUB without pandoc.** Make an e-book with nothing else installed, as for Word (#73).

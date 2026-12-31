@@ -1,5 +1,6 @@
 //! Settings: per-vault in `.story-time/config.toml`, and a per-machine default vault.
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -145,6 +146,22 @@ impl Config {
         let text =
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    }
+
+    /// The languages the bookshelf is written in, as `language_COUNTRY`: its spelling languages, or
+    /// else the system's, from the first of these environment variables that's set. Windows sets
+    /// none, but keeps a regional format of its own.
+    pub fn languages(&self, variables: &[&str]) -> Vec<String> {
+        match &self.spelling {
+            Some(languages) if !languages.is_empty() => languages.clone(),
+            _ => variables
+                .iter()
+                .filter_map(|key| env::var(key).ok())
+                .find(|value| !value.is_empty())
+                .or_else(crate::system::regional_format)
+                .into_iter()
+                .collect(),
+        }
     }
 
     /// Fails for a vault in a newer format than this build understands, so nothing misreads or

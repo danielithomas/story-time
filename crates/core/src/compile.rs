@@ -1,6 +1,6 @@
-//! Stitching a book's scenes into one manuscript, and writing it out. Markdown and Word need nothing
-//! else installed, and a Word document is in standard manuscript format, for submissions
-//! (`submission.rs`); the other formats are pandoc's.
+//! Stitching a book's scenes into one manuscript, and writing it out. Markdown, Word and EPUB need
+//! nothing else installed: a Word document is in standard manuscript format, for submissions
+//! (`submission.rs`), and an EPUB is an e-book to read (`epub.rs`). The other formats are pandoc's.
 
 use std::fs;
 use std::io::{self, Write};
@@ -12,7 +12,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
 
 use crate::config::Config;
-use crate::project::{Book, Scene};
+use crate::epub;
+use crate::project::{Book, Form, Scene};
 use crate::submission;
 use crate::text::yaml_escape;
 use crate::words::prose;
@@ -66,7 +67,7 @@ impl Format {
         match self {
             Format::Markdown => "One plain-text file",
             Format::Docx => "Standard manuscript format, for editors and agents",
-            Format::Epub => "For an e-reader or phone. Needs pandoc installed",
+            Format::Epub => "For reading on a phone, tablet or e-reader",
             Format::Html => "For a web browser. Needs pandoc installed",
             Format::Pdf => "Needs pandoc and LaTeX, or save the Word document as a PDF",
         }
@@ -94,6 +95,8 @@ pub struct Part {
 
 pub struct Chapter {
     pub heading: String,
+    /// Whether the writer gave it a title, rather than leaving it to be numbered.
+    pub titled: bool,
     /// Each scene's Markdown.
     pub scenes: Vec<String>,
 }
@@ -128,6 +131,7 @@ impl Manuscript {
                     manuscript.scenes += scenes.len();
                     chapters.push(Chapter {
                         heading: chapter.heading(),
+                        titled: chapter.title.is_some(),
                         scenes,
                     });
                 }
@@ -141,6 +145,17 @@ impl Manuscript {
             }
         }
         Ok(manuscript)
+    }
+
+    /// Whether it's read straight through as an e-book, as a short story is, with only a break
+    /// between its chapters: they have no titles, and it's no longer than that, whatever its
+    /// `form` says. (Every scene starts as an untitled chapter, until it's put in one.)
+    pub fn reads_through(&self, book: &Book) -> bool {
+        let mut chapters = self.parts.iter().flat_map(|part| &part.chapters);
+        !self.has_parts
+            && !chapters.any(|chapter| chapter.titled)
+            && !book.form().is_some_and(Form::is_long)
+            && !Form::for_length(self.words as u64).is_long()
     }
 
     /// The manuscript as one Markdown file: a heading for each part and chapter, and a scene break
@@ -223,8 +238,8 @@ fn paragraphs(text: &str) -> String {
 }
 
 /// Writes `book` as a manuscript in `format` at `out`. A Word document is in standard manuscript
-/// format, for sending to editors and agents; the others have a plain title block. Refused if the
-/// book's contents have no scenes with words in them yet.
+/// format, for sending to editors and agents, and an EPUB is set as an e-book; the others have a
+/// plain title block. Refused if the book's contents have no scenes with words in them yet.
 pub fn write(book: &Book, config: &Config, format: Format, out: &Path) -> Result<Manuscript> {
     let manuscript = Manuscript::of(book)?;
     if manuscript.scenes == 0 {
@@ -243,7 +258,11 @@ pub fn write(book: &Book, config: &Config, format: Format, out: &Path) -> Result
             let details = submission::Details::of(config);
             save(out, &submission::document(book, &manuscript, &details)?)?;
         }
-        Format::Epub | Format::Html | Format::Pdf => pandoc(&markdown(), out, format)?,
+        Format::Epub => {
+            let details = epub::Details::of(config);
+            save(out, &epub::document(book, &manuscript, &details)?)?;
+        }
+        Format::Html | Format::Pdf => pandoc(&markdown(), out, format)?,
     }
     Ok(manuscript)
 }
@@ -275,9 +294,8 @@ fn pandoc(markdown: &str, out: &Path, format: Format) -> Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             bail!(
                 "making {} needs pandoc, a free program that isn't on this computer \
-                 (https://pandoc.org). A Word document needs nothing else installed",
+                 (https://pandoc.org). A Word document or an e-book needs nothing else installed",
                 match format {
-                    Format::Epub => "an e-book",
                     Format::Html => "a web page",
                     _ => "a PDF",
                 }
