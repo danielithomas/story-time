@@ -225,7 +225,15 @@ sudo apt install pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libs
   libxdo-dev libayatana-appindicator3-dev libdbus-1-dev
 ```
 
-Then:
+Then build the app and open it, on Linux or macOS:
+
+```sh
+./story-time-dev.sh
+```
+
+The first build takes several minutes, and later ones only what changed. The app stays open when you close the terminal, and changing the source doesn't touch it: close it and run the script again to open the newest build. It opens your own bookshelf, as an installed Story Time does.
+
+To work on the app itself, or to build installers:
 
 ```sh
 cd apps/desktop
