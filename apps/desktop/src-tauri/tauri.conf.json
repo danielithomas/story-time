@@ -38,6 +38,18 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/applications/story-time-desktop.desktop": "linux/story-time-desktop.desktop"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/applications/story-time-desktop.desktop": "linux/story-time-desktop.desktop"
+        }
+      }
+    },
     "macOS": {
       "signingIdentity": "-"
     }

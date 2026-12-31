@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { menu } from "../lib/menu";
   import {
     app,
     chooseWord,
@@ -49,7 +50,7 @@
         {/each}
       </select>
     {/if}
-    <details class="menu start" bind:this={newMenu}>
+    <details class="menu start" bind:this={newMenu} use:menu>
       <summary class="btn ghost">+ New</summary>
       <div class="menu-items">
         {#if app.tree}
@@ -86,7 +87,7 @@
   <div class="right">
     <button class="btn" title="Search every note (Ctrl+Shift+F)" onclick={openSearch}>Search</button>
     {#if app.slug}
-      <details class="menu" bind:this={exportMenu}>
+      <details class="menu" bind:this={exportMenu} use:menu>
         <summary class="btn">Export</summary>
         <div class="menu-items">
           {#each app.choices?.formats ?? [] as format (format.key)}

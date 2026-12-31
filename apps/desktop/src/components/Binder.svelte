@@ -1,12 +1,16 @@
 <script lang="ts">
-  import { formatNumber } from "../lib/format";
+  import { tick, untrack } from "svelte";
+  import { type Area, areaKeys, chapterKeys, isFolded, partKeys, reveal, setFolded } from "../lib/folding.svelte";
+  import { formatNumber, plural } from "../lib/format";
+  import type { IconName } from "../lib/icons";
   import { addNote, addResearch, addScene, addScrap, app, openNote } from "../lib/store.svelte";
-  import type { BibleKind, NoteRef, ScenePlace, SceneRef, ScrapRef } from "../lib/types";
+  import type { BibleKind, ChapterRef, NoteRef, ScenePlace, SceneRef, ScrapRef } from "../lib/types";
+  import Icon from "./Icon.svelte";
 
-  const bible: { kind: BibleKind; label: string; notes: () => NoteRef[] }[] = [
-    { kind: "character", label: "Characters", notes: () => app.tree?.characters ?? [] },
-    { kind: "location", label: "Locations", notes: () => app.tree?.locations ?? [] },
-    { kind: "world", label: "World notes", notes: () => app.tree?.world ?? [] },
+  const bible: { kind: BibleKind; label: string; icon: IconName; notes: () => NoteRef[] }[] = [
+    { kind: "character", label: "Characters", icon: "user-round", notes: () => app.tree?.characters ?? [] },
+    { kind: "location", label: "Locations", icon: "map", notes: () => app.tree?.locations ?? [] },
+    { kind: "world", label: "World notes", icon: "scroll-text", notes: () => app.tree?.world ?? [] },
   ];
 
   const placeholders: Record<BibleKind, string> = {
@@ -16,9 +20,36 @@
   };
 
   /** Research and scratchpads: the open world's, then those not tied to any world. */
-  const notebooks = [
-    { inProject: true, label: "Research", scratchpad: "Scratchpad", hint: "this world" },
-    { inProject: false, label: "General research", scratchpad: "General scratchpad", hint: "no world in particular" },
+  const notebooks: {
+    inProject: boolean;
+    label: string;
+    icon: IconName;
+    area: Area;
+    scratchpad: string;
+    scratchpadIcon: IconName;
+    scratchpadArea: Area;
+    hint: string;
+  }[] = [
+    {
+      inProject: true,
+      label: "Research",
+      icon: "microscope",
+      area: "research",
+      scratchpad: "Scratchpad",
+      scratchpadIcon: "notebook-pen",
+      scratchpadArea: "scratchpad",
+      hint: "this world",
+    },
+    {
+      inProject: false,
+      label: "General research",
+      icon: "flask-conical",
+      area: "general-research",
+      scratchpad: "General scratchpad",
+      scratchpadIcon: "notebook",
+      scratchpadArea: "general-scratchpad",
+      hint: "no world in particular",
+    },
   ];
 
   /** What is being added, as a key: a world-bible kind, research, or where a new scene goes. */
@@ -27,7 +58,9 @@
 
   const sceneKey = (place: ScenePlace) => (typeof place === "object" ? `chapter:${place.chapter}` : place);
 
-  function start(key: string) {
+  /** Asks for a name, unfolding where the new note goes. */
+  function start(key: string, within: string[]) {
+    setFolded(within, false);
     adding = key;
     name = "";
   }
@@ -53,6 +86,31 @@
   }
 
   const isOpen = (path: string) => app.view === "write" && app.doc?.path === path;
+
+  /** A fold's name stands out when the open note is inside it. */
+  const holdsOpen = (notes: (NoteRef | null)[]) => notes.some((note) => note && isOpen(note.path));
+
+  const chapters = $derived(app.tree?.book?.parts.flatMap((part) => part.chapters) ?? []);
+  const allFolded = $derived(chapters.every((chapter) => isFolded(chapterKeys(chapter))));
+  const chapterCount = (chapter: ChapterRef) => plural(chapter.scenes.length, "scene");
+
+  let binder = $state<HTMLElement>();
+
+  // Opening a note, from here or anywhere else, shows where it is. Folding it away again afterwards is the writer's choice.
+  $effect(() => {
+    const path = app.doc?.path;
+    if (!path) return;
+    untrack(() => reveal(path));
+    void tick().then(showActive);
+  });
+
+  /** Scrolls to the open note if it's out of sight. One in sight stays where it is, under the pointer that clicked it. */
+  function showActive() {
+    const item = binder?.querySelector(".item.active");
+    if (!binder || !item) return;
+    const [all, one] = [binder.getBoundingClientRect(), item.getBoundingClientRect()];
+    if (one.top < all.top || one.bottom > all.bottom) item.scrollIntoView({ block: "center" });
+  }
 </script>
 
 {#snippet addForm(key: string, placeholder: string)}
@@ -67,6 +125,31 @@
       />
     </form>
   {/if}
+{/snippet}
+
+{#snippet label(icon: IconName, text: string)}
+  <span class="icon"><Icon name={icon} /></span>
+  <span class="title">{text}</span>
+{/snippet}
+
+{#snippet arrow(folded: boolean)}
+  <span class="arrow" class:folded><Icon name="chevron-down" size={12} /></span>
+{/snippet}
+
+{#snippet area(id: Area, icon: IconName, text: string, count: string, notes: (NoteRef | null)[])}
+  {@const folded = isFolded(areaKeys(id))}
+  <button
+    class="fold"
+    class:here={folded && holdsOpen(notes)}
+    aria-expanded={!folded}
+    onclick={() => setFolded(areaKeys(id), !folded)}
+  >
+    {@render arrow(folded)}
+    {@render label(icon, text)}
+    {#if folded && count}
+      <span class="count">{count}</span>
+    {/if}
+  </button>
 {/snippet}
 
 {#snippet scene(scene: SceneRef)}
@@ -94,94 +177,153 @@
   </button>
 {/snippet}
 
-<aside class="binder">
+<aside class="binder" bind:this={binder}>
   {#if app.tree}
     {@const tree = app.tree}
     {#if tree.book}
       {@const book = tree.book}
-      <section>
-        <h3>Book</h3>
-        <button class="item" class:active={isOpen(book.note.path)} onclick={() => openNote(book.note.path)}>
-          Overview
-        </button>
-        {#if book.flowNote}
-          {@const flow = book.flowNote}
-          <button class="item" class:active={isOpen(flow.path)} onclick={() => openNote(flow.path)}>Story flow</button>
-        {/if}
-      </section>
-
-      <section>
-        <h3>
-          Contents
-          <button class="add" title="Add a scene at the end, as a chapter of its own" onclick={() => start(sceneKey("end"))}>+</button>
-        </h3>
-        {#each book.parts as part, p (p)}
-          {#if part.title}
-            <h4 class="part">{part.title}</h4>
+      <section class="book">
+        <h3>{@render area("book", "book", "Book", "", [book.note, book.flowNote])}</h3>
+        {#if !isFolded(areaKeys("book"))}
+          <button class="item" class:active={isOpen(book.note.path)} onclick={() => openNote(book.note.path)}>
+            {@render label("house", "Overview")}
+          </button>
+          {#if book.flowNote}
+            {@const flow = book.flowNote}
+            <button class="item" class:active={isOpen(flow.path)} onclick={() => openNote(flow.path)}>
+              {@render label("route", "Story flow")}
+            </button>
           {/if}
-          {#each part.chapters as chapter (chapter.index)}
-            <div class="chapter">
-              <span class="title">{chapter.heading}</span>
-              <span class="count">{formatNumber(chapter.words)}</span>
-              <button
-                class="add small"
-                title="Add a scene to {chapter.heading}"
-                onclick={() => start(sceneKey({ chapter: chapter.index }))}>+</button
-              >
-            </div>
-            {#each chapter.scenes as s (s.path)}
-              {@render scene(s)}
-            {:else}
-              <p class="empty nested">No scenes yet</p>
-            {/each}
-            {@render addForm(sceneKey({ chapter: chapter.index }), "Scene title")}
-          {/each}
-        {/each}
-        {@render addForm("end", "Scene title")}
-        {#if !book.parts.some((part) => part.chapters.length)}
-          <p class="empty">No scenes yet</p>
         {/if}
       </section>
 
-      <section>
+      <section class="book">
         <h3>
-          Unplaced
-          <button class="add" title="Add a scene outside the contents, to place later" onclick={() => start("unplaced")}>+</button>
+          {@render area("contents", "list-ordered", "Contents", plural(chapters.length, "chapter"), chapters.flatMap((c) => c.scenes))}
+          {#if chapters.length && !isFolded(areaKeys("contents"))}
+            {@const what = allFolded ? "Unfold every chapter" : "Fold every chapter"}
+            <button
+              class="add all"
+              title={what}
+              aria-label={what}
+              onclick={() => setFolded(chapters.flatMap(chapterKeys), !allFolded)}
+            >
+              <Icon name={allFolded ? "chevrons-up-down" : "chevrons-down-up"} size={14} />
+            </button>
+          {/if}
+          <button
+            class="add"
+            title="Add a scene at the end, as a chapter of its own"
+            onclick={() => start(sceneKey("end"), areaKeys("contents"))}>+</button
+          >
         </h3>
-        {@render addForm("unplaced", "Scene title")}
-        {#each book.unplaced as s (s.path)}
-          {@render scene(s)}
-        {:else}
-          <p class="empty">Scenes not in the contents yet</p>
-        {/each}
+        {#if !isFolded(areaKeys("contents"))}
+          {#each book.parts as part, p (p)}
+            {@const partFolded = part.title !== null && isFolded(partKeys(part))}
+            {#if part.title}
+              <h4 class="part">
+                <button
+                  class="fold"
+                  class:here={partFolded && holdsOpen(part.chapters.flatMap((c) => c.scenes))}
+                  aria-expanded={!partFolded}
+                  onclick={() => setFolded(partKeys(part), !partFolded)}
+                >
+                  {@render arrow(partFolded)}
+                  <span class="title">{part.title}</span>
+                  {#if partFolded}
+                    <span class="count">{plural(part.chapters.length, "chapter")}</span>
+                  {/if}
+                </button>
+              </h4>
+            {/if}
+            {#if !partFolded}
+              {#each part.chapters as chapter (chapter.index)}
+                {@const keys = chapterKeys(chapter)}
+                {@const folded = isFolded(keys)}
+                <div class="chapter">
+                  <button
+                    class="fold"
+                    class:here={folded && holdsOpen(chapter.scenes)}
+                    aria-expanded={!folded}
+                    title={chapter.heading}
+                    onclick={() => setFolded(keys, !folded)}
+                  >
+                    {@render arrow(folded)}
+                    <span class="icon"><Icon name="bookmark" size={13} /></span>
+                    <span class="title">{chapter.heading}</span>
+                    <span class="count">{folded ? `${chapterCount(chapter)} · ` : ""}{formatNumber(chapter.words)}</span>
+                  </button>
+                  <button
+                    class="add small"
+                    title="Add a scene to {chapter.heading}"
+                    onclick={() => start(sceneKey({ chapter: chapter.index }), keys)}>+</button
+                  >
+                </div>
+                {#if !folded}
+                  {#each chapter.scenes as s (s.path)}
+                    {@render scene(s)}
+                  {:else}
+                    <p class="empty nested">No scenes yet</p>
+                  {/each}
+                  {@render addForm(sceneKey({ chapter: chapter.index }), "Scene title")}
+                {/if}
+              {/each}
+            {/if}
+          {/each}
+          {@render addForm("end", "Scene title")}
+          {#if !chapters.length}
+            <p class="empty">No scenes yet</p>
+          {/if}
+        {/if}
+      </section>
+
+      <section class="book">
+        <h3>
+          {@render area("unplaced", "inbox", "Unplaced", formatNumber(book.unplaced.length), book.unplaced)}
+          <button class="add" title="Add a scene outside the contents, to place later" onclick={() => start("unplaced", areaKeys("unplaced"))}>+</button>
+        </h3>
+        {#if !isFolded(areaKeys("unplaced"))}
+          {@render addForm("unplaced", "Scene title")}
+          {#each book.unplaced as s (s.path)}
+            {@render scene(s)}
+          {:else}
+            <p class="empty">Scenes not in the contents yet</p>
+          {/each}
+        {/if}
       </section>
     {/if}
 
-    <section>
-      <h3>World bible</h3>
-      <button class="item" class:active={isOpen(tree.projectNote.path)} onclick={() => openNote(tree.projectNote.path)}>
-        {tree.project.title}
-      </button>
-      {#if tree.timeline}
-        {@const timeline = tree.timeline}
-        <button class="item" class:active={isOpen(timeline.path)} onclick={() => openNote(timeline.path)}>Timeline</button>
+    <section class="world">
+      <h3>{@render area("bible", "globe", "World bible", "", [tree.projectNote, tree.timeline])}</h3>
+      {#if !isFolded(areaKeys("bible"))}
+        <button class="item" class:active={isOpen(tree.projectNote.path)} onclick={() => openNote(tree.projectNote.path)}>
+          {@render label("house", tree.project.title)}
+        </button>
+        {#if tree.timeline}
+          {@const timeline = tree.timeline}
+          <button class="item" class:active={isOpen(timeline.path)} onclick={() => openNote(timeline.path)}>
+            {@render label("hourglass", "Timeline")}
+          </button>
+        {/if}
       {/if}
     </section>
 
     {#each bible as group (group.kind)}
-      <section>
+      <section class="world">
         <h3>
-          {group.label}
-          <button class="add" title="Add to {group.label.toLowerCase()}" onclick={() => start(group.kind)}>+</button>
+          {@render area(group.kind, group.icon, group.label, formatNumber(group.notes().length), group.notes())}
+          <button class="add" title="Add to {group.label.toLowerCase()}" onclick={() => start(group.kind, areaKeys(group.kind))}>+</button>
         </h3>
-        {@render addForm(group.kind, placeholders[group.kind])}
-        {#each group.notes() as note (note.path)}
-          <button class="item" class:active={isOpen(note.path)} onclick={() => openNote(note.path)}>
-            <span class="title">{note.title}</span>
-          </button>
-        {:else}
-          <p class="empty">None yet</p>
-        {/each}
+        {#if !isFolded(areaKeys(group.kind))}
+          {@render addForm(group.kind, placeholders[group.kind])}
+          {#each group.notes() as note (note.path)}
+            <button class="item" class:active={isOpen(note.path)} onclick={() => openNote(note.path)}>
+              <span class="title">{note.title}</span>
+            </button>
+          {:else}
+            <p class="empty">None yet</p>
+          {/each}
+        {/if}
       </section>
     {/each}
 
@@ -189,35 +331,41 @@
       {@const key = `research:${notebook.inProject ? "project" : "vault"}`}
       {@const research = notebook.inProject ? tree.research : tree.vaultResearch}
       {@const scraps = notebook.inProject ? tree.scratchpad : tree.vaultScratchpad}
-      <section>
+      <section class="notes">
         <h3 title="What's true in the real world, for {notebook.hint}">
-          {notebook.label}
-          <button class="add" title="Add a research note" onclick={() => start(key)}>+</button>
+          {@render area(notebook.area, notebook.icon, notebook.label, formatNumber(research.length), research)}
+          <button class="add" title="Add a research note" onclick={() => start(key, areaKeys(notebook.area))}>+</button>
         </h3>
-        {@render addForm(key, "What it's about")}
-        {#each research as note (note.path)}
-          <button class="item" class:active={isOpen(note.path)} onclick={() => openNote(note.path)}>
-            <span class="title">{note.title}</span>
-          </button>
-        {:else}
-          <p class="empty">None yet</p>
-        {/each}
+        {#if !isFolded(areaKeys(notebook.area))}
+          {@render addForm(key, "What it's about")}
+          {#each research as note (note.path)}
+            <button class="item" class:active={isOpen(note.path)} onclick={() => openNote(note.path)}>
+              <span class="title">{note.title}</span>
+            </button>
+          {:else}
+            <p class="empty">None yet</p>
+          {/each}
+        {/if}
       </section>
-      <section>
+      <section class="notes">
         <h3 title="Fragments kept until they're useful, for {notebook.hint}">
-          {notebook.scratchpad}
+          {@render area(notebook.scratchpadArea, notebook.scratchpadIcon, notebook.scratchpad, formatNumber(scraps.length), scraps)}
           <button class="add" title="Keep a new fragment" onclick={() => addScrap(notebook.inProject)}>+</button>
         </h3>
-        {#if !notebook.inProject}
-          <button class="item" class:active={app.view === "ideas"} onclick={() => (app.view = "ideas")}>Ideas</button>
-        {/if}
-        {#each scraps as s (s.path)}
-          {@render scrap(s)}
-        {:else}
-          {#if notebook.inProject}
-            <p class="empty">None yet</p>
+        {#if !isFolded(areaKeys(notebook.scratchpadArea))}
+          {#if !notebook.inProject}
+            <button class="item" class:active={app.view === "ideas"} onclick={() => (app.view = "ideas")}>
+              {@render label("lightbulb", "Ideas")}
+            </button>
           {/if}
-        {/each}
+          {#each scraps as s (s.path)}
+            {@render scrap(s)}
+          {:else}
+            {#if notebook.inProject}
+              <p class="empty">None yet</p>
+            {/if}
+          {/each}
+        {/if}
       </section>
     {/each}
   {/if}
@@ -236,10 +384,15 @@
     margin-bottom: 1.1rem;
   }
 
+  /* Folded areas sit together. */
+  section:not(:has(> :not(h3))) {
+    margin-bottom: 2px;
+  }
+
   h3 {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 2px;
     font: 600 11px/1 var(--sans);
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -248,10 +401,77 @@
     height: 24px;
   }
 
+  /* An area's icons share its colour: the book's, the world's, or the notes' beside them. */
+  .icon {
+    display: flex;
+    color: var(--group);
+  }
+
+  .book {
+    --group: var(--accent);
+  }
+
+  .world {
+    --group: var(--world);
+  }
+
+  .notes {
+    --group: var(--notes);
+  }
+
   h4.part {
+    display: flex;
+    margin: 0;
     font: 600 12px/1 var(--sans);
     color: var(--text-soft);
     padding: 0.7rem 0.5rem 0.3rem;
+  }
+
+  /* Headings, parts and chapters fold what's under them. */
+  .fold {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    text-transform: inherit;
+    color: inherit;
+  }
+
+  /* Room for descenders: a heading's line is only as tall as its letters. */
+  .fold .title {
+    line-height: 1.4;
+  }
+
+  .fold:hover {
+    color: var(--text);
+  }
+
+  .fold.here .title {
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .fold .count {
+    flex: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .arrow {
+    display: flex;
+    color: var(--muted);
+  }
+
+  .arrow.folded {
+    transform: rotate(-90deg);
   }
 
   .add {
@@ -264,6 +484,11 @@
     border-radius: 4px;
   }
 
+  .add.all {
+    display: flex;
+    padding: 3px;
+  }
+
   .add:hover {
     background: var(--panel);
     color: var(--text);
@@ -273,7 +498,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 6px;
     padding: 6px 0.5rem 2px;
     font-size: 12px;
     color: var(--muted);
@@ -295,7 +520,7 @@
   }
 
   .chapter:hover .count,
-  .chapter:focus-within .count {
+  .chapter:has(.add:focus-visible) .count {
     visibility: hidden;
   }
 
@@ -307,12 +532,13 @@
     border: none;
     background: none;
     text-align: left;
-    padding: 5px 0.5rem;
+    /* In line with the icons of the headings, past their arrows. */
+    padding: 5px 0.5rem 5px 26px;
     border-radius: 6px;
   }
 
   .item.scene {
-    padding-left: 1.1rem;
+    padding-left: 32px;
   }
 
   .item:hover {
@@ -339,14 +565,14 @@
 
   .empty {
     margin: 0;
-    padding: 3px 0.5rem;
+    padding: 3px 0.5rem 3px 26px;
     color: var(--muted);
     font-size: 13px;
     font-style: italic;
   }
 
   .empty.nested {
-    padding-left: 1.1rem;
+    padding-left: 32px;
   }
 
   form {
