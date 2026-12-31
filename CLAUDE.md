@@ -13,6 +13,7 @@ cargo fmt
 cargo clippy --workspace --all-targets      # includes the desktop crate; needs webkit2gtk dev packages
 cd apps/desktop && npm run check            # svelte-check: keep at zero errors and warnings
 cd apps/desktop && npm run tauri dev        # run the desktop app
+./story-time-dev.sh                         # build the app and open it apart from the terminal, as people trying it do
 ```
 
 To see the desktop screens, use the snapshot tour (README, "Checking the desktop screens") pointed at a throwaway vault: `XDG_CONFIG_HOME`/`XDG_DATA_HOME` on Linux; `STORY_TIME_CONFIG_DIR`/`STORY_TIME_DATA_DIR` (read only by development builds) and `WEBVIEW2_USER_DATA_FOLDER` on Windows. Don't use desktop screenshot tools such as `spectacle`: they capture whatever window has focus, which can be a private browser window. Stop the app with `pkill -x story-time-desk` on Linux (`pkill -f` patterns that appear in your own command line kill your own shell), or by its process ID on Windows.
