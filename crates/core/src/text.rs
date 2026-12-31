@@ -145,6 +145,24 @@ pub fn yaml_escape(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
+/// Text as it can stand in XML, in a Word document or an e-book. Control characters, which can
+/// come in with pasted text, are left out: nothing opens a file that has any.
+pub fn xml_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            c if c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}') => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// The line ending `text` uses, judged by its first line: `"\r\n"` for Windows line endings, else
 /// `"\n"`.
 pub fn line_ending(text: &str) -> &'static str {
