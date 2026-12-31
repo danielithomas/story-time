@@ -99,6 +99,12 @@ function drag(from: Element | null, to: Element | null) {
 const choose = (group: string, index: number) =>
   [...document.querySelectorAll<HTMLElement>(`[aria-label="${group}"] button`)].at(index)?.click();
 
+/** Clicks as a mouse would, with the press that closes an open menu elsewhere. */
+function click(target: HTMLElement | null) {
+  target?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+  target?.click();
+}
+
 const press = (type: string, init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent(type, { bubbles: true, ...init }));
 
 async function snapshotTour(dir: string) {
@@ -190,7 +196,9 @@ async function snapshotTour(dir: string) {
     ],
     // The first line found in a note, which the editor goes to and marks.
     ["search-found", () => document.querySelector<HTMLElement>("[aria-label='Search'] .line")?.click()],
-    ["export", () => document.querySelector(".top .right details")?.setAttribute("open", "")],
+    ["new-menu", () => click(document.querySelector(".top .left summary"))],
+    // Which closes the other menu.
+    ["export", () => click(document.querySelector(".top .right summary"))],
     ["exported", () => document.querySelector<HTMLElement>(".top .right .menu-items button")?.click()],
     // Bringing in a Word document, given one: how it splits, then the book made from it.
     ["import", () => import.meta.env.VITE_SNAPSHOT_WORD && openWord(import.meta.env.VITE_SNAPSHOT_WORD)],
