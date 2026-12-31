@@ -1,0 +1,11 @@
+# A second, hidden launcher, named after the app's window. Linux desktops on Wayland find a window's icon through the
+# launcher with the window's name (story-time-desktop), but Tauri names the one in the menu after the product
+# ("Story Time.desktop"), and without this KDE shows a yellow W instead.
+[Desktop Entry]
+Type=Application
+Name=Story Time
+Comment=A dedicated app for writing stories
+Exec=story-time-desktop
+Icon=story-time-desktop
+Terminal=false
+NoDisplay=true

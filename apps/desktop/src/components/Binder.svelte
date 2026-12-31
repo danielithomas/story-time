@@ -1,12 +1,14 @@
 <script lang="ts">
   import { formatNumber } from "../lib/format";
+  import type { IconName } from "../lib/icons";
   import { addNote, addResearch, addScene, addScrap, app, openNote } from "../lib/store.svelte";
   import type { BibleKind, NoteRef, ScenePlace, SceneRef, ScrapRef } from "../lib/types";
+  import Icon from "./Icon.svelte";
 
-  const bible: { kind: BibleKind; label: string; notes: () => NoteRef[] }[] = [
-    { kind: "character", label: "Characters", notes: () => app.tree?.characters ?? [] },
-    { kind: "location", label: "Locations", notes: () => app.tree?.locations ?? [] },
-    { kind: "world", label: "World notes", notes: () => app.tree?.world ?? [] },
+  const bible: { kind: BibleKind; label: string; icon: IconName; notes: () => NoteRef[] }[] = [
+    { kind: "character", label: "Characters", icon: "user-round", notes: () => app.tree?.characters ?? [] },
+    { kind: "location", label: "Locations", icon: "map", notes: () => app.tree?.locations ?? [] },
+    { kind: "world", label: "World notes", icon: "scroll-text", notes: () => app.tree?.world ?? [] },
   ];
 
   const placeholders: Record<BibleKind, string> = {
@@ -16,9 +18,30 @@
   };
 
   /** Research and scratchpads: the open world's, then those not tied to any world. */
-  const notebooks = [
-    { inProject: true, label: "Research", scratchpad: "Scratchpad", hint: "this world" },
-    { inProject: false, label: "General research", scratchpad: "General scratchpad", hint: "no world in particular" },
+  const notebooks: {
+    inProject: boolean;
+    label: string;
+    icon: IconName;
+    scratchpad: string;
+    scratchpadIcon: IconName;
+    hint: string;
+  }[] = [
+    {
+      inProject: true,
+      label: "Research",
+      icon: "microscope",
+      scratchpad: "Scratchpad",
+      scratchpadIcon: "notebook-pen",
+      hint: "this world",
+    },
+    {
+      inProject: false,
+      label: "General research",
+      icon: "flask-conical",
+      scratchpad: "General scratchpad",
+      scratchpadIcon: "notebook",
+      hint: "no world in particular",
+    },
   ];
 
   /** What is being added, as a key: a world-bible kind, research, or where a new scene goes. */
@@ -69,6 +92,11 @@
   {/if}
 {/snippet}
 
+{#snippet label(icon: IconName, text: string)}
+  <span class="icon"><Icon name={icon} /></span>
+  <span class="title">{text}</span>
+{/snippet}
+
 {#snippet scene(scene: SceneRef)}
   <button
     class="item scene"
@@ -99,20 +127,22 @@
     {@const tree = app.tree}
     {#if tree.book}
       {@const book = tree.book}
-      <section>
-        <h3>Book</h3>
+      <section class="book">
+        <h3>{@render label("book", "Book")}</h3>
         <button class="item" class:active={isOpen(book.note.path)} onclick={() => openNote(book.note.path)}>
-          Overview
+          {@render label("house", "Overview")}
         </button>
         {#if book.flowNote}
           {@const flow = book.flowNote}
-          <button class="item" class:active={isOpen(flow.path)} onclick={() => openNote(flow.path)}>Story flow</button>
+          <button class="item" class:active={isOpen(flow.path)} onclick={() => openNote(flow.path)}>
+            {@render label("route", "Story flow")}
+          </button>
         {/if}
       </section>
 
-      <section>
+      <section class="book">
         <h3>
-          Contents
+          {@render label("list-ordered", "Contents")}
           <button class="add" title="Add a scene at the end, as a chapter of its own" onclick={() => start(sceneKey("end"))}>+</button>
         </h3>
         {#each book.parts as part, p (p)}
@@ -121,6 +151,7 @@
           {/if}
           {#each part.chapters as chapter (chapter.index)}
             <div class="chapter">
+              <span class="icon"><Icon name="bookmark" size={13} /></span>
               <span class="title">{chapter.heading}</span>
               <span class="count">{formatNumber(chapter.words)}</span>
               <button
@@ -143,9 +174,9 @@
         {/if}
       </section>
 
-      <section>
+      <section class="book">
         <h3>
-          Unplaced
+          {@render label("inbox", "Unplaced")}
           <button class="add" title="Add a scene outside the contents, to place later" onclick={() => start("unplaced")}>+</button>
         </h3>
         {@render addForm("unplaced", "Scene title")}
@@ -157,21 +188,23 @@
       </section>
     {/if}
 
-    <section>
-      <h3>World bible</h3>
+    <section class="world">
+      <h3>{@render label("globe", "World bible")}</h3>
       <button class="item" class:active={isOpen(tree.projectNote.path)} onclick={() => openNote(tree.projectNote.path)}>
-        {tree.project.title}
+        {@render label("house", tree.project.title)}
       </button>
       {#if tree.timeline}
         {@const timeline = tree.timeline}
-        <button class="item" class:active={isOpen(timeline.path)} onclick={() => openNote(timeline.path)}>Timeline</button>
+        <button class="item" class:active={isOpen(timeline.path)} onclick={() => openNote(timeline.path)}>
+          {@render label("hourglass", "Timeline")}
+        </button>
       {/if}
     </section>
 
     {#each bible as group (group.kind)}
-      <section>
+      <section class="world">
         <h3>
-          {group.label}
+          {@render label(group.icon, group.label)}
           <button class="add" title="Add to {group.label.toLowerCase()}" onclick={() => start(group.kind)}>+</button>
         </h3>
         {@render addForm(group.kind, placeholders[group.kind])}
@@ -189,9 +222,9 @@
       {@const key = `research:${notebook.inProject ? "project" : "vault"}`}
       {@const research = notebook.inProject ? tree.research : tree.vaultResearch}
       {@const scraps = notebook.inProject ? tree.scratchpad : tree.vaultScratchpad}
-      <section>
+      <section class="notes">
         <h3 title="What's true in the real world, for {notebook.hint}">
-          {notebook.label}
+          {@render label(notebook.icon, notebook.label)}
           <button class="add" title="Add a research note" onclick={() => start(key)}>+</button>
         </h3>
         {@render addForm(key, "What it's about")}
@@ -203,13 +236,15 @@
           <p class="empty">None yet</p>
         {/each}
       </section>
-      <section>
+      <section class="notes">
         <h3 title="Fragments kept until they're useful, for {notebook.hint}">
-          {notebook.scratchpad}
+          {@render label(notebook.scratchpadIcon, notebook.scratchpad)}
           <button class="add" title="Keep a new fragment" onclick={() => addScrap(notebook.inProject)}>+</button>
         </h3>
         {#if !notebook.inProject}
-          <button class="item" class:active={app.view === "ideas"} onclick={() => (app.view = "ideas")}>Ideas</button>
+          <button class="item" class:active={app.view === "ideas"} onclick={() => (app.view = "ideas")}>
+            {@render label("lightbulb", "Ideas")}
+          </button>
         {/if}
         {#each scraps as s (s.path)}
           {@render scrap(s)}
@@ -239,13 +274,31 @@
   h3 {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 7px;
     font: 600 11px/1 var(--sans);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--muted);
     padding: 0 0.5rem;
     height: 24px;
+  }
+
+  /* An area's icons share its colour: the book's, the world's, or the notes' beside them. */
+  .icon {
+    display: flex;
+    color: var(--group);
+  }
+
+  .book {
+    --group: var(--accent);
+  }
+
+  .world {
+    --group: var(--world);
+  }
+
+  .notes {
+    --group: var(--notes);
   }
 
   h4.part {
@@ -273,7 +326,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 6px;
     padding: 6px 0.5rem 2px;
     font-size: 12px;
     color: var(--muted);
