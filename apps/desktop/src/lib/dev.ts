@@ -196,7 +196,14 @@ async function snapshotTour(dir: string) {
     ],
     // The first line found in a note, which the editor goes to and marks.
     ["search-found", () => document.querySelector<HTMLElement>("[aria-label='Search'] .line")?.click()],
-    ["new-menu", () => click(document.querySelector(".top .left summary"))],
+    ["folded", () => click(document.querySelector(".binder .all"))],
+    [
+      "new-menu",
+      () => {
+        click(document.querySelector(".binder .all"));
+        click(document.querySelector(".top .left summary"));
+      },
+    ],
     // Which closes the other menu.
     ["export", () => click(document.querySelector(".top .right summary"))],
     ["exported", () => document.querySelector<HTMLElement>(".top .right .menu-items button")?.click()],

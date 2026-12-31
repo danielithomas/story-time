@@ -1351,7 +1351,7 @@ export function dismiss(id: number) {
   app.toasts = app.toasts.filter((t) => t.id !== id);
 }
 
-// Small per-folder memory: the last project, and the last note in each project.
+// Small per-folder memory: the last project, the last note in each project, and what's folded in each book's sidebar.
 const storageKey = (key: string) => `story-time:${app.vault?.path}:${key}`;
-const remembered = (key: string) => localStorage.getItem(storageKey(key));
-const remember = (key: string, value: string) => localStorage.setItem(storageKey(key), value);
+export const remembered = (key: string) => localStorage.getItem(storageKey(key));
+export const remember = (key: string, value: string) => localStorage.setItem(storageKey(key), value);
